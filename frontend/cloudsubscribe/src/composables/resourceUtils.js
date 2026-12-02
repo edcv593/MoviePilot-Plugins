@@ -640,12 +640,18 @@ export function previewResourceKey(item) {
   )
 }
 
+export function requiresResourceUnlock(res) {
+  if (!res?.need_unlock || res.is_unlocked) return false
+  return Number(res.unlock_points) > 0 ||
+    (String(res.source || "").trim().toLowerCase() === "hdhive" && Boolean(res.is_free))
+}
+
 export function isPointUnlockResource(res) {
-  return Boolean(res?.is_point_unlock || res?.need_unlock || res?.unlock_points !== undefined)
+  return Boolean(res?.is_point_unlock || requiresResourceUnlock(res) || res?.unlock_points != null)
 }
 
 export function getResourcePointStatus(res) {
-  if (res?.need_unlock && Number(res.unlock_points || 0) > 0) {
+  if (requiresResourceUnlock(res) && Number(res.unlock_points || 0) > 0) {
     return { label: `${Number(res.unlock_points || 0)} 积分`, color: "warning" }
   }
   if (isPointUnlockResource(res) && Number(res?.unlock_points || 0) === 0) {

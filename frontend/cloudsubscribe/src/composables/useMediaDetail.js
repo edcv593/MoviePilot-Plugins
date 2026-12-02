@@ -14,6 +14,12 @@ import { createPluginApi } from "../api"
 // 媒体渠道搜索结果的前端内存缓存（15分钟有效）
 const mediaSearchMemoryCache = new Map()
 const MEDIA_SEARCH_CACHE_TTL = 15 * 60 * 1000
+const mediaSearchCacheRevision = ref(0)
+
+export function clearMediaSearchCache() {
+  mediaSearchMemoryCache.clear()
+  mediaSearchCacheRevision.value += 1
+}
 
 function getMediaCacheKey(media) {
   if (!media) return ""
@@ -282,6 +288,11 @@ export function useMediaDetail({ api, pluginId, pluginConfig, showMessage }) {
     selectedResourceSpecs.value = []
   }
 
+  watch(mediaSearchCacheRevision, () => {
+    abortAllActiveSearches()
+    resetChannelState()
+  }, { flush: "sync" })
+
   function syncAvailableChannels(sources) {
     const list = normalizeChannels(sources)
     if (!list.length) return
@@ -335,7 +346,7 @@ export function useMediaDetail({ api, pluginId, pluginConfig, showMessage }) {
         },
         { signal: controller.signal },
       )
-      if (!detailVisible.value) return
+      if (!detailVisible.value || channelAbortControllers.get(channelKey) !== controller) return
       channelResults.value = { ...channelResults.value, [channelKey]: result?.success ? responseItems(result) : [] }
       channelElapsed.value = { ...channelElapsed.value, [channelKey]: result?.data?.elapsed ?? null }
       if (result?.success) {
@@ -362,6 +373,7 @@ export function useMediaDetail({ api, pluginId, pluginConfig, showMessage }) {
         }
       }
     } catch (error) {
+      if (channelAbortControllers.get(channelKey) !== controller) return
       channelResults.value = { ...channelResults.value, [channelKey]: [] }
       if (!detailVisible.value || isCancellationError(error)) {
         // 弹窗已关闭或主动取消请求：静默处理，避免弹出无意义的 http cancel 错误提示
@@ -375,10 +387,12 @@ export function useMediaDetail({ api, pluginId, pluginConfig, showMessage }) {
         "warning",
       )
     } finally {
-      channelAbortControllers.delete(channelKey)
-      channelLoading.value = { ...channelLoading.value, [channelKey]: false }
-      if (detailVisible.value) {
-        channelSearched.value = { ...channelSearched.value, [channelKey]: true }
+      if (channelAbortControllers.get(channelKey) === controller) {
+        channelAbortControllers.delete(channelKey)
+        channelLoading.value = { ...channelLoading.value, [channelKey]: false }
+        if (detailVisible.value) {
+          channelSearched.value = { ...channelSearched.value, [channelKey]: true }
+        }
       }
     }
   }

@@ -404,7 +404,7 @@
               <!-- 操作按钮组 -->
               <div class="resource-actions-group d-flex align-center ga-1.5 flex-shrink-0">
                 <v-btn
-                  v-if="res.need_unlock"
+                  v-if="requiresResourceUnlock(res)"
                   icon="mdi-lock-open-outline"
                   size="small"
                   variant="tonal"
@@ -485,7 +485,7 @@
               </span>
 
               <span
-                v-if="res.need_unlock"
+                v-if="requiresResourceUnlock(res)"
                 class="quality-tag-pill tag-points"
                 :title="`需要消耗 ${Number(res.unlock_points || 0)} 积分解锁`">
                 <v-icon icon="mdi-coins" size="11" class="mr-0.5 text-amber" />
@@ -537,6 +537,7 @@ import {
   isCrossTransferResource as defaultIsCrossTransferResource,
   isPointUnlockResource as defaultIsPointUnlockResource,
   previewResourceKey as defaultPreviewResourceKey,
+  requiresResourceUnlock,
   RAW_ICONS as DEFAULT_RAW_ICONS,
   resKey as defaultResKey,
 } from "../../composables/resourceUtils"
@@ -661,7 +662,7 @@ const quickSpecOptions = computed(() => {
     { key: "杜比视界", label: "杜比视界" },
   ]
   const hasPointResources = (props.resources || []).some(
-    (r) => r?.need_unlock || r?.unlock_points !== undefined || r?.is_point_unlock,
+    (r) => isPointUnlockResource(r),
   )
   if (hasPointResources) {
     options.push({ key: "免费", label: "免费" })

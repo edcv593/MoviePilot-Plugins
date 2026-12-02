@@ -1069,13 +1069,6 @@ class SyncExecutionService(OwnerDelegator):
                 ]
                 logger.debug(f"搜索性能汇总：{'；'.join(summary)}")
 
-        if self._notify and transferred_count == 0 and not manual_resources and not pending_finalize_count:
-            self.post_message(
-                mtype=self._notification_type,
-                title="【网盘订阅助手】执行完成",
-                text=f"本次同步未发现需要{action_name}的新资源。"
-            )
-
         return True
 
     def _apply_global_config_once(self):

@@ -159,6 +159,7 @@ import {
   getResourceTypeName,
   getSourceName,
   isOfflineResourceType,
+  requiresResourceUnlock,
 } from "../composables/resourceUtils"
 import { createPluginApi } from "../api"
 
@@ -785,7 +786,7 @@ async function handleQuickDownload(res, index) {
   isSubmittingManualDownload = true
   downloadingIndex.value = index
   try {
-    if (res?.need_unlock && !(await unlockResource(res, index))) {
+    if (requiresResourceUnlock(res) && !(await unlockResource(res, index))) {
       return
     }
     await submitManualDownload(res.url, res.title, res)

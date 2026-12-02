@@ -1,4 +1,5 @@
 import { createPluginApi } from "../api"
+import { clearMediaSearchCache } from "./useMediaDetail"
 
 export const CACHE_CATEGORIES = [
   {
@@ -37,6 +38,7 @@ export function useCacheActions(api, pluginId = "CloudSubscribe") {
       categories: list,
     })
     if (!result?.success) throw new Error(result?.message || "清理缓存失败")
+    if (list.includes("search")) clearMediaSearchCache()
     return result.message || "缓存已清理"
   }
 
