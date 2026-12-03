@@ -337,7 +337,9 @@ export function useMediaDetail({ api, pluginId, pluginConfig, showMessage }) {
         syncAvailableChannels(result.data?.available_sources)
         if (result.data?.main_cloud_drive && pluginConfig?.value)
           pluginConfig.value.cloud_drive = result.data.main_cloud_drive
-
+        if (!channelResults.value[channelKey].length && result.data?.hidden_share_count > 0) {
+          showMessage?.("本次没有通过验证的网盘分享", "info")
+        }
       } else {
         if (detailVisible.value) {
           showMessage?.(result?.message || `${getSourceName(channelKey)} 检索失败`, "warning")

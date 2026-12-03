@@ -424,6 +424,12 @@
                         :title="record.title || item.title || '-'">
                         {{ record.title || item.title || "-" }}
                       </div>
+                      <div
+                        v-if="record.cloud_dir"
+                        class="record-file-name text-caption text-medium-emphasis"
+                        :title="recordedCloudPath(record)">
+                        {{ recordedCloudPath(record) }}
+                      </div>
                     </td>
                     <td>
                       <v-chip
@@ -683,6 +689,12 @@
                         class="history-mobile-file text-caption text-medium-emphasis"
                         :title="record.title || item.title || '-'">
                         {{ record.title || item.title || "-" }}
+                      </div>
+                      <div
+                        v-if="record.cloud_dir"
+                        class="history-mobile-file text-caption text-medium-emphasis"
+                        :title="recordedCloudPath(record)">
+                        {{ recordedCloudPath(record) }}
                       </div>
                     </div>
                     <v-spacer />
@@ -1110,6 +1122,11 @@ function toggleExpanded(event, row) {
   expanded.value = expanded.value.includes(key)
     ? expanded.value.filter((value) => value !== key)
     : [...expanded.value, key]
+}
+
+function recordedCloudPath(record) {
+  const dir = String(record.cloud_dir || "").replace(/\/+$/, "")
+  return record.file_name ? `${dir}/${record.file_name}` : dir || "/"
 }
 
 function recordKey(record, index) {

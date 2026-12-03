@@ -54,56 +54,72 @@ class SearchApi(OwnerDelegator):
     _PROXY_TEST_URL = "https://www.cloudflare.com/cdn-cgi/trace"
     _SEARCH_TEST_DISPLAY_LIMIT = 10
 
-    def _verify_display_shares(self, items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _verify_display_shares(
+            self, items: List[Dict[str, Any]], handler: SearchHandler
+    ) -> List[Dict[str, Any]]:
         registry = getattr(self, "_cloud_drive_registry", None)
-        cache = create_platform_ttl_cache("search:verified_shares", self._owner, maxsize=512, ttl=300)
-        checks = {}
-        states = {}
-        for item in items:
-            url = str(item.get("url") or item.get("share_url") or "").strip()
-            kind = resource_type_from_url(url)
-            if not kind or kind in {"magnet", "ed2k"}:
-                if not url and item.get("resource_type") in PREVIEW_PROVIDER_KEYS:
-                    item["share_availability"] = "unverified"
-                continue
-            item["share_availability"] = "unverified"
-            if is_share_expired(url):
-                states[url] = "expired"
-            elif cache.get(url):
-                states[url] = "verified"
-            elif registry and url not in checks and len(checks) < 12:
-                try:
-                    _, service = registry.require_share_transfer(PREVIEW_PROVIDER_KEYS.get(kind))
-                except (KeyError, RuntimeError):
-                    continue
-                checks[url] = _SHARE_CHECK_POOL.submit(service.check_share_status, url)
+        cache = create_platform_ttl_cache(
+            "search:verified_shares", self._owner, maxsize=512, ttl=300
+        )
 
-        done, pending = wait(checks.values(), timeout=4)
+        def verify(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+            url = str(item.get("url") or item.get("share_url") or "").strip()
+            if not url:
+                source = str(item.get("source") or "")
+                if not handler.supports(source, SearchCapability.RESOURCE_RESOLVE):
+                    return None
+                # 校验搜索结果只使用免积分解析能力，不调用积分解锁。
+                resolved = handler.resolve_source_resource(
+                    source, **build_resolve_kwargs(item)
+                )
+                url = str(resolved.get("url") or "").strip()
+            kind = resource_type_from_url(url)
+            if not registry or kind not in PREVIEW_PROVIDER_KEYS or is_share_expired(url):
+                return None
+            url = append_share_password(kind, url, item.get("share_password") or "")
+            if not cache.get(url):
+                _, service = registry.require_share_transfer(PREVIEW_PROVIDER_KEYS.get(kind))
+                status = service.check_share_status(url)
+                if status.is_expired or status.is_cancelled or status.is_deleted:
+                    mark_share_expired(url, status.status_text, status.error_code)
+                    return None
+                if not status.is_valid:
+                    return None
+                cache.set(url, True)
+            return {
+                **item,
+                "url": url,
+                "resource_type": kind,
+                "resource_type_name": resource_type_name(kind),
+                "share_availability": "verified",
+                "pending_resolution": False,
+                "need_unlock": False,
+            }
+
+        visible = {}
+        checks = {}
+        for index, item in enumerate(items):
+            # 磁力和电驴不属于网盘分享，仍交给各自的离线下载流程。
+            if item.get("resource_type") in {"magnet", "ed2k"}:
+                visible[index] = item
+                continue
+            if len(checks) < 24:
+                checks[index] = _SHARE_CHECK_POOL.submit(verify, item)
+
+        done, pending = wait(checks.values(), timeout=12)
         for future in pending:
             future.cancel()
-        for url, future in checks.items():
+        for index, future in checks.items():
             if future not in done:
                 continue
             try:
-                status = future.result()
+                verified = future.result()
             except Exception:
                 continue
-            if status.is_expired or status.is_cancelled or status.is_deleted:
-                mark_share_expired(url, status.status_text, status.error_code)
-                states[url] = "expired"
-            elif status.is_valid:
-                cache.set(url, True)
-                states[url] = "verified"
+            if verified and not is_share_expired(verified["url"]):
+                visible[index] = verified
+        return [visible[index] for index in sorted(visible)]
 
-        visible = []
-        for item in items:
-            url = str(item.get("url") or item.get("share_url") or "").strip()
-            if states.get(url) == "expired" or is_share_expired(url):
-                continue
-            if url in states:
-                item["share_availability"] = states[url]
-            visible.append(item)
-        return visible
     _TEST_MEDIA_ID_FIELDS = (
         "tmdb_id", "imdb_id", "tvdb_id", "douban_id",
         "bangumi_id", "anilist_id",
@@ -1236,7 +1252,9 @@ class SearchApi(OwnerDelegator):
             key=lambda x: (x.get("seeders", 0), x.get("size_bytes", 0)),
             reverse=True,
         )
-        all_items = self._verify_display_shares(all_items)
+        candidate_count = len(all_items)
+        all_items = self._verify_display_shares(all_items, handler)
+        hidden_share_count = candidate_count - len(all_items)
         resource_type_counts = {}
         for item in all_items:
             kind = item["resource_type"]
@@ -1268,6 +1286,7 @@ class SearchApi(OwnerDelegator):
             "message": f"共检索到 {len(all_items)} 条候选资源 (耗时 {elapsed}s)",
             "data": {
                 "items": all_items,
+                "hidden_share_count": hidden_share_count,
                 "sources": sources_to_search,
                 "available_sources": available_channels_meta,
                 "resource_types": resource_types_list,
