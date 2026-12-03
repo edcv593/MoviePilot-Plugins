@@ -1197,6 +1197,22 @@ class SearchApi(OwnerDelegator):
             )
         ]
 
+
+        return {
+            "success": True,
+            "message": f"共检索到 {len(all_items)} 条候选资源 (耗时 {elapsed}s)",
+            "data": {
+                "items": all_items,
+                "sources": sources_to_search,
+                "available_sources": available_channels_meta,
+                "resource_types": resource_types_list,
+                "available_drives": self._available_transfer_drives(),
+                "main_cloud_drive": getattr(getattr(self, "_cloud_drive", None), "key", "115"),
+                "elapsed": elapsed,
+            },
+        }
+
+    def _available_transfer_drives(self) -> list:
         # 同盘转存与跨盘上传的目标能力不同。
         available_drives = []
         registry = getattr(self, "_cloud_drive_registry", None)
@@ -1216,16 +1232,13 @@ class SearchApi(OwnerDelegator):
                         "cross_transfer": cross_transfer,
                     })
 
+        return available_drives
+
+    def api_vue_transfer_targets(self) -> dict:
         return {
             "success": True,
-            "message": f"共检索到 {len(all_items)} 条候选资源 (耗时 {elapsed}s)",
             "data": {
-                "items": all_items,
-                "sources": sources_to_search,
-                "available_sources": available_channels_meta,
-                "resource_types": resource_types_list,
-                "available_drives": available_drives,
-                "main_cloud_drive": getattr(getattr(self, "_cloud_drive", None), "key", "115"),
-                "elapsed": elapsed,
+                "available_drives": self._available_transfer_drives(),
+                "main_cloud_drive": getattr(self._cloud_drive, "key", ""),
             },
         }

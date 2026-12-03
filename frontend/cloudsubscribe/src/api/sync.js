@@ -14,6 +14,9 @@ export function createSyncApi(client) {
     manual(payload) {
       return client.post("sync/manual", payload)
     },
+    manualTargets() {
+      return client.get("sync/manual/targets")
+    },
     manualResolve(payload) {
       return client.post("sync/manual/resolve", payload)
     },

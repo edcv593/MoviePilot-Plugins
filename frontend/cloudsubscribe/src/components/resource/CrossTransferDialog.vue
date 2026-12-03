@@ -14,6 +14,8 @@
           :model-value="target"
           label="目标网盘"
           :items="drives"
+          :loading="loadingTargets"
+          :disabled="loadingTargets || !drives.length"
           item-title="name"
           item-value="key"
           variant="outlined"
@@ -25,7 +27,9 @@
             <v-icon :icon="icon" color="primary" />
           </template>
         </v-select>
-        <div class="text-caption text-medium-emphasis">请选择已配置账号的目标网盘。</div>
+        <div class="text-caption" :class="targetError ? 'text-error' : 'text-medium-emphasis'">
+          {{ targetError || (loadingTargets ? "正在读取目标网盘…" : "请选择已配置账号的目标网盘。") }}
+        </div>
       </v-card-text>
       <v-card-actions class="px-5 pb-4 pt-1 justify-end ga-2">
         <v-btn variant="text" size="small" @click="model = false">取消</v-btn>
@@ -45,6 +49,8 @@ const props = defineProps({
   drives: { type: Array, default: () => [] },
   icon: { type: String, default: "mdi-cloud" },
   loading: Boolean,
+  loadingTargets: Boolean,
+  targetError: { type: String, default: "" },
 })
 const emit = defineEmits(["update:modelValue", "update:target", "confirm"])
 const model = computed({ get: () => props.modelValue, set: (value) => emit("update:modelValue", value) })

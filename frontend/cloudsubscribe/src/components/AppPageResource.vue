@@ -128,6 +128,8 @@
       :drives="selectableTargetDrives"
       :icon="getResourceTypeIcon(crossTargetDrive)"
       :loading="crossSubmitting"
+      :loading-targets="crossLoadingTargets"
+      :target-error="crossTargetError"
       @update:target="crossTargetDrive = $event"
       @confirm="confirmCrossTransfer" />
 
@@ -337,7 +339,6 @@ const {
   activeMedia,
   activeDetailSeason,
   availableChannels,
-  availableDrives,
   activeChannelTab,
   activeResourceTab,
   resourceSearchQuery,
@@ -547,7 +548,11 @@ function isCrossTransferResource(res) {
 }
 
 const crossDialogVisible = ref(false)
-const crossTargetDrive = ref("115")
+const crossTargetDrive = ref("")
+const crossLoadingTargets = ref(false)
+const crossTargetError = ref("")
+const availableDrives = ref([])
+let targetRequest = 0
 const crossPendingAction = ref(null)
 const crossSubmitting = ref(false)
 const crossSourceDriveName = ref("")
@@ -559,14 +564,13 @@ const selectableTargetDrives = computed(() =>
   ),
 )
 
-function openCrossTransferDialog(res, actionOrIndex) {
+async function openCrossTransferDialog(res, actionOrIndex) {
   const src = getNormalizedResourceType(res)
   crossSourceDriveKey.value = src
   crossSourceDriveName.value = getResourceTypeName(src) || "网盘"
-  const targets = selectableTargetDrives.value
-  const mainDrive = activePluginConfig.value?.cloud_drive || "115"
-  crossTargetDrive.value = [src, mainDrive].find((key) => targets.some((drive) => drive.key === key))
-    || targets[0]?.key || ""
+  crossTargetDrive.value = ""
+  crossTargetError.value = ""
+  availableDrives.value = []
 
   if (typeof actionOrIndex === "function") {
     crossPendingAction.value = actionOrIndex
@@ -585,6 +589,25 @@ function openCrossTransferDialog(res, actionOrIndex) {
     }
   }
   crossDialogVisible.value = true
+  crossLoadingTargets.value = true
+  const request = ++targetRequest
+  try {
+    const response = await pluginApi.sync.manualTargets()
+    if (request !== targetRequest) return
+    if (!response?.success || !Array.isArray(response.data?.available_drives)) {
+      throw new Error(response?.message || "目标网盘列表读取失败")
+    }
+    availableDrives.value = response.data.available_drives
+    const targets = selectableTargetDrives.value
+    crossTargetDrive.value = [src, response.data.main_cloud_drive].find(
+      (key) => targets.some((drive) => drive.key === key),
+    ) || targets[0]?.key || ""
+    if (!targets.length) crossTargetError.value = "没有支持本次转存的已配置网盘"
+  } catch (error) {
+    if (request === targetRequest) crossTargetError.value = error.message || "目标网盘列表读取失败"
+  } finally {
+    if (request === targetRequest) crossLoadingTargets.value = false
+  }
 }
 
 async function confirmCrossTransfer() {

@@ -70,9 +70,8 @@ export function useMediaDetail({ api, pluginId, pluginConfig, showMessage }) {
       .filter((channel) => Boolean(channel.key))
   }
 
-  // 渠道与网盘列表均由后端下发（available_sources / available_drives）
+  // 搜索渠道列表由后端下发（available_sources）
   const availableChannels = ref([])
-  const availableDrives = ref([])
   const activeChannelTab = ref("pansou")
   const activeResourceTab = ref("")
   const resourceSearchQuery = ref("")
@@ -351,9 +350,6 @@ export function useMediaDetail({ api, pluginId, pluginConfig, showMessage }) {
       channelElapsed.value = { ...channelElapsed.value, [channelKey]: result?.data?.elapsed ?? null }
       if (result?.success) {
         syncAvailableChannels(result.data?.available_sources)
-        if (Array.isArray(result.data?.available_drives)) {
-          availableDrives.value = result.data.available_drives
-        }
         if (result.data?.main_cloud_drive && pluginConfig?.value)
           pluginConfig.value.cloud_drive = result.data.main_cloud_drive
 
@@ -493,7 +489,6 @@ export function useMediaDetail({ api, pluginId, pluginConfig, showMessage }) {
     activeMedia,
     activeDetailSeason,
     availableChannels,
-    availableDrives,
     activeChannelTab,
     activeResourceTab,
     resourceSearchQuery,
