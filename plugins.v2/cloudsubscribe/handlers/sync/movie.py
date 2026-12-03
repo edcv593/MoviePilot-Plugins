@@ -75,7 +75,12 @@ class MovieSyncProcessor(OwnerDelegator):
                     )
 
             # 原生 best_version 决定是否为洗版订阅，插件范围进一步限制处理对象。
-            is_best_version = manual_upgrade or self._is_cloud_upgrade_subscribe(subscribe)
+            explicit_selection = any(
+                item.get("explicit_resource_selection") for item in (manual_resources or [])
+            )
+            is_best_version = manual_upgrade or (
+                not explicit_selection and self._is_cloud_upgrade_subscribe(subscribe)
+            )
 
             mediainfo: MediaInfo = self._subscribe_mediainfo(
                 subscribe, MediaType.MOVIE
@@ -528,9 +533,12 @@ class MovieSyncProcessor(OwnerDelegator):
                         subscribe,
                         resource_title,
                         require_media_match=require_media_match,
+                        apply_rules=not resource.get("explicit_resource_selection"),
                     )
 
                     if not matched_file:
+                        if manual_resources:
+                            logger.info(f"手动转存：分享内没有与 {mediainfo.title_year} 匹配的电影文件")
                         if require_media_match:
                             logger.debug(
                                 f"跨盘分享内容未被平台识别为目标电影："

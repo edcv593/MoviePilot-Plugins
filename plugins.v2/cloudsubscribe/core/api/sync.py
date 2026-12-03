@@ -794,6 +794,7 @@ class SyncApi(OwnerDelegator):
                 "unlock_points": 0,
                 "skip_history": skip_history,
                 "target_cloud": target_cloud_param,
+                "explicit_resource_selection": bool((payload or {}).get("explicit_resource_selection")),
                 "is_cross": (
                     normalize_resource_type(metadata.get("resource_type") or resource_type) != target_cloud_param
                     if target_cloud_param else bool((payload or {}).get("is_cross"))

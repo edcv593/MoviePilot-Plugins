@@ -283,12 +283,13 @@ class PlatformRuleService(OwnerDelegator):
             files: List[Any],
             mediainfo: MediaInfo,
             subscribe: Any = None,
+            apply_rules: bool = True,
     ) -> List[tuple]:
         """使用规则组筛选实际文件并返回 ``(文件, pri_order)``。"""
         candidates = [item for item in files or [] if item]
         if not candidates:
             return []
-        rule_groups = self._platform_rule_groups(subscribe)
+        rule_groups = self._platform_rule_groups(subscribe) if apply_rules else []
         if not rule_groups:
             return sorted(
                 ((item, 0) for item in candidates),
@@ -358,8 +359,9 @@ class PlatformRuleService(OwnerDelegator):
             files: List[Any],
             mediainfo: MediaInfo,
             subscribe: Any = None,
+            apply_rules: bool = True,
     ) -> tuple:
-        ranked = self.rank_file_candidates(files, mediainfo, subscribe)
+        ranked = self.rank_file_candidates(files, mediainfo, subscribe, apply_rules=apply_rules)
         return ranked[0] if ranked else (None, 0)
 
     def filter_torrents_by_rules(

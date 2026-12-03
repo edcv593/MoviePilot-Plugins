@@ -743,6 +743,16 @@ class SyncRuntimeService(OwnerDelegator):
                     stopped = bool(task_event and task_event.is_set())
                     pending_items = self._pending_finalize_items(subscribe, sync_handler)
                     pending_count = len(pending_items)
+                    manual_no_transfer = bool(
+                        manual_resources and not stopped and not pending_count and not task_count
+                    )
+                    no_transfer_message = (
+                        f"手动转存没有保存文件（目标：{sync_handler._cloud_drive_name()}）。"
+                        "请检查分享内是否有尚未入库且能识别季集的文件。"
+                        if manual_no_transfer else ""
+                    )
+                    if no_transfer_message:
+                        logger.warning(f"{getattr(subscribe, 'name', '')}：{no_transfer_message}")
                     postprocess_phase, postprocess_message = (
                         self._postprocessing_text(pending_items)
                     )
@@ -766,7 +776,7 @@ class SyncRuntimeService(OwnerDelegator):
                                 if any(not item.get("moved_at") for item in pending_items)
                                 else "postprocessing"
                             ) if pending_count
-                            else "completed"
+                            else "failed" if manual_no_transfer else "completed"
                         ),
                         phase=(
                             "已停止" if stopped
@@ -778,11 +788,11 @@ class SyncRuntimeService(OwnerDelegator):
                                 else f"已转存 {int(task_count or 0)} 个文件"
                             )
                             if int(task_count or 0) > 0
-                            else "无需转存"
+                            else "未转存文件" if manual_no_transfer else "无需转存"
                         ),
                         progress=95 if pending_count and not stopped else 100,
                         pending_count=pending_count,
-                        message=postprocess_message if pending_count else "",
+                        message=postprocess_message if pending_count else no_transfer_message,
                         transferred=int(task_count or 0),
                         finished_at=None if pending_count and not stopped else time.time(),
                         **postprocess_state,

@@ -763,12 +763,13 @@ async function submitManualDownload(url, title, resItem = null, options = {}) {
     allow_cross_transfer: true,
     target_cloud: targetCloud,
     manual_upgrade: false,
+    explicit_resource_selection: true,
     skip_history: false,
   }
 
   const response = await pluginApi.sync.manual(payload)
   if (response?.success) {
-    showMessage(response.message || `已成功添加${actionName}并开启自动刮削整理！`, "success")
+    showMessage(response.message || `${actionName}任务已提交，结果可在网盘订阅任务中查看`, "info")
   } else {
     showMessage(response?.message || `${actionName}任务提交失败`, "error")
   }

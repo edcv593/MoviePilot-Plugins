@@ -58,8 +58,12 @@ class TelevisionSyncProcessor(OwnerDelegator):
                 and transient_target
                 and self._enable_cloud_upgrade
             )
+            explicit_selection = any(
+                item.get("explicit_resource_selection") for item in (manual_resources or [])
+            )
             if (
                     allow_upgrade
+                    and (not explicit_selection or manual_upgrade)
                     and (
                     manual_upgrade
                     or manual_cloud_upgrade
@@ -548,6 +552,7 @@ class TelevisionSyncProcessor(OwnerDelegator):
                             season,
                             episodes_to_match,
                             require_media_match=is_cross_batch,
+                            apply_rules=not resource.get("explicit_resource_selection"),
                         )
 
                         matched_pairs = []

@@ -21,6 +21,7 @@ class FileMatchingService(OwnerDelegator):
             season: int,
             episodes: List[int],
             require_media_match: bool = True,
+            apply_rules: bool = True,
     ) -> Dict[int, tuple]:
         """按结构收集剧集候选，再使用规则组选择文件。"""
         episode_list = list(dict.fromkeys(int(value) for value in episodes))
@@ -34,7 +35,7 @@ class FileMatchingService(OwnerDelegator):
         for episode in episode_list:
             episode_candidates = candidates.get(episode) or []
             selected, priority = self._search_handler.select_file_candidate(
-                episode_candidates, mediainfo, subscribe
+                episode_candidates, mediainfo, subscribe, apply_rules=apply_rules
             )
             results[episode] = selected, priority
             if selected and len(episode_candidates) > 1:
@@ -57,6 +58,7 @@ class FileMatchingService(OwnerDelegator):
             subscribe,
             resource_title: str = "",
             require_media_match: bool = True,
+            apply_rules: bool = True,
     ) -> tuple:
         """按媒体文件结构收集电影候选，再使用规则组选择。"""
         matched = self._search_handler.select_file_candidate(
@@ -66,6 +68,7 @@ class FileMatchingService(OwnerDelegator):
             ),
             mediainfo,
             subscribe,
+            apply_rules=apply_rules,
         )
         if matched[0] or not require_media_match:
             return matched if matched[0] else (None, 0)
@@ -83,6 +86,6 @@ class FileMatchingService(OwnerDelegator):
             f"{str(resource_title).strip()}{Path(str(actual.get('name') or '')).suffix}"
         )
         selected, score = self._search_handler.select_file_candidate(
-            [scoring_item], mediainfo, subscribe
+            [scoring_item], mediainfo, subscribe, apply_rules=apply_rules
         )
         return (actual, score) if selected else (None, 0)
