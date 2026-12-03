@@ -275,7 +275,7 @@ import HistoryTable from "./dashboard/HistoryTable.vue"
 import StatsGrid from "./dashboard/StatsGrid.vue"
 import { useHistoryPageData } from "../composables/usePageData.js"
 import { useRuntimeData } from "../composables/useRuntimeData.js"
-import { CACHE_CATEGORIES } from "../composables/useCacheActions.js"
+import { CACHE_CATEGORIES, useCacheActions } from "../composables/useCacheActions.js"
 import { createPluginApi } from "../api"
 
 const ConfirmDialog = defineAsyncComponent(() => import("./dialogs/ConfirmDialog.vue"))
@@ -289,6 +289,7 @@ const props = defineProps({
 const emit = defineEmits(["close", "switch", "action"])
 const api = props.api
 const pluginApi = createPluginApi(props.api, "CloudSubscribe")
+const { clearCache: clearCacheRequest } = useCacheActions(props.api)
 const rewardVisible = ref(false)
 const message = ref(""),
   messageType = ref("success"),
