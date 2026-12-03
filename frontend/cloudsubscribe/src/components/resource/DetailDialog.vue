@@ -468,6 +468,9 @@
               </div>
             </div>
             <div class="resource-row-meta d-flex align-center flex-wrap ga-1.5 mt-1">
+              <span v-if="res.share_availability" class="quality-tag-pill">
+                {{ res.share_availability === "verified" ? "已验证" : "待验证" }}
+              </span>
               <span v-if="getResourceSize(res)" class="quality-tag-pill tag-size" title="文件体积">
                 {{ getResourceSize(res) }}
               </span>

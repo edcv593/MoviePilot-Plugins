@@ -3,6 +3,7 @@
 import ipaddress
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
@@ -35,7 +36,8 @@ from ...search.types import (
     preview_item,
 )
 from ...utils import parse_magnet_metadata
-from ...utils.share_expiry import is_share_expired
+from ...utils.cache import create_platform_ttl_cache
+from ...utils.share_expiry import is_share_expired, mark_share_expired
 from ...utils.http_client import (
     build_proxy_url,
     normalize_proxies,
@@ -45,9 +47,63 @@ from ...utils.http_client import (
 )
 
 
+_SHARE_CHECK_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="share-availability")
+
+
 class SearchApi(OwnerDelegator):
     _PROXY_TEST_URL = "https://www.cloudflare.com/cdn-cgi/trace"
     _SEARCH_TEST_DISPLAY_LIMIT = 10
+
+    def _verify_display_shares(self, items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        registry = getattr(self, "_cloud_drive_registry", None)
+        cache = create_platform_ttl_cache("search:verified_shares", self._owner, maxsize=512, ttl=300)
+        checks = {}
+        states = {}
+        for item in items:
+            url = str(item.get("url") or item.get("share_url") or "").strip()
+            kind = resource_type_from_url(url)
+            if not kind or kind in {"magnet", "ed2k"}:
+                if not url and item.get("resource_type") in PREVIEW_PROVIDER_KEYS:
+                    item["share_availability"] = "unverified"
+                continue
+            item["share_availability"] = "unverified"
+            if is_share_expired(url):
+                states[url] = "expired"
+            elif cache.get(url):
+                states[url] = "verified"
+            elif registry and url not in checks and len(checks) < 12:
+                try:
+                    _, service = registry.require_share_transfer(PREVIEW_PROVIDER_KEYS.get(kind))
+                except (KeyError, RuntimeError):
+                    continue
+                checks[url] = _SHARE_CHECK_POOL.submit(service.check_share_status, url)
+
+        done, pending = wait(checks.values(), timeout=4)
+        for future in pending:
+            future.cancel()
+        for url, future in checks.items():
+            if future not in done:
+                continue
+            try:
+                status = future.result()
+            except Exception:
+                continue
+            if status.is_expired or status.is_cancelled or status.is_deleted:
+                mark_share_expired(url, status.status_text, status.error_code)
+                states[url] = "expired"
+            elif status.is_valid:
+                cache.set(url, True)
+                states[url] = "verified"
+
+        visible = []
+        for item in items:
+            url = str(item.get("url") or item.get("share_url") or "").strip()
+            if states.get(url) == "expired" or is_share_expired(url):
+                continue
+            if url in states:
+                item["share_availability"] = states[url]
+            visible.append(item)
+        return visible
     _TEST_MEDIA_ID_FIELDS = (
         "tmdb_id", "imdb_id", "tvdb_id", "douban_id",
         "bangumi_id", "anilist_id",
@@ -1134,7 +1190,6 @@ class SearchApi(OwnerDelegator):
             source_results = {}
 
         all_items = []
-        resource_type_counts: Dict[str, int] = {}
         for src, items in (source_results or {}).items():
             src_items_count = len(items) if isinstance(items, list) else 0
             logger.debug(
@@ -1175,16 +1230,20 @@ class SearchApi(OwnerDelegator):
                 item_copy["seeders"] = seeders_count
 
                 all_items.append(item_copy)
-                resource_type_counts[r_type] = resource_type_counts.get(r_type, 0) + 1
 
         # 排序：有做种数排前面，其次按大小降序（纯数值比较，无正则开销）
         all_items.sort(
             key=lambda x: (x.get("seeders", 0), x.get("size_bytes", 0)),
             reverse=True,
         )
+        all_items = self._verify_display_shares(all_items)
+        resource_type_counts = {}
+        for item in all_items:
+            kind = item["resource_type"]
+            resource_type_counts[kind] = resource_type_counts.get(kind, 0) + 1
         elapsed = round(time.monotonic() - started, 2)
         logger.debug(
-            f"✅ [网盘资源嗅探] 《{title}》检索完成，有效候选共 {len(all_items)} 条，总耗时 {elapsed}s"
+            f"✅ [网盘资源嗅探] 《{title}》检索完成，返回候选共 {len(all_items)} 条，总耗时 {elapsed}s"
         )
 
         # 构造网盘分类和资源类型 tabs 统计列表（统一按资源优先级与数量排列）

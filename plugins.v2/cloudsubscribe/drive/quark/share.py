@@ -151,6 +151,9 @@ class QuarkShareService:
             response = self._get_share_files(info["share_id"], token, size=1)
             if not self.client.is_success(response):
                 status.error_message = response.get("message") or "分享不可用"
+                if is_expired_share_error(message=status.error_message):
+                    status.is_expired = True
+                    mark_share_expired(share_url, status.error_message)
                 return status
             status.is_valid = True
             data = self.client.data(response)
@@ -161,6 +164,9 @@ class QuarkShareService:
             }
         except Exception as error:
             status.error_message = str(error)
+            if is_expired_share_error(message=status.error_message):
+                status.is_expired = True
+                mark_share_expired(share_url, status.error_message)
         return status
 
     def list_share_files(self, share_url: str, **kwargs: Any) -> list:
