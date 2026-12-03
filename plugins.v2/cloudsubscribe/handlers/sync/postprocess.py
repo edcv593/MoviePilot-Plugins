@@ -136,7 +136,7 @@ class PostprocessBatchContext:
         self.staging_dirs_to_clean: Set[str] = set()
         self.commit_requests: List[CommitRequest] = []
         # 历史状态批次回写：逐文件整表重写会退化为 O(项数 × 历史条数)
-        self.settled_success: Set[str] = set()
+        self.settled_success: Dict[str, Tuple[str, str]] = {}
         self.settled_failure: Dict[str, str] = {}
         # 批次级缓存：整理开关与网盘哈希算法在一次批次内不变
         self.organize_enabled: bool = bool(organize_enabled)
@@ -1137,7 +1137,10 @@ class PostprocessService(OwnerDelegator):
         if item_failed:
             ctx.settled_failure[pending_key] = str(reason or "")
         else:
-            ctx.settled_success.add(pending_key)
+            ctx.settled_success[pending_key] = (
+                str(item.get("cloud_dir") or "/"),
+                str(item.get("file_name") or ""),
+            )
         ctx.pending.pop(pending_key, None)
         ctx.committed_keys.add(pending_key)
         if item_failed:
@@ -2097,7 +2100,25 @@ class PostprocessService(OwnerDelegator):
     def _run_commit_requests(self, ctx: PostprocessBatchContext) -> None:
         """批量刮削完成后，按原顺序统一登记各文件终态与完成状态。"""
         requests, ctx.commit_requests = ctx.commit_requests, []
+        verified_directories = {}
+        if requests:
+            self._cloud_directories.refresh_directories()
         for request in requests:
+            item = request.item
+            path = str(item.get("cloud_dir") or "/")
+            filename = str(item.get("file_name") or "")
+            checked, files = self._cloud_directory_snapshot(path, verified_directories)
+            if not checked or filename not in files:
+                reason = (
+                    f"无法复核目标目录 {path}"
+                    if not checked else f"目标目录 {path} 未找到 {filename}"
+                )
+                if self._finalize_failure(item, request.pending_key):
+                    self._abort_single_item(item, request.pending_key, reason, ctx)
+                else:
+                    logger.warning(f"{reason}，暂不标记转存成功")
+                    self._schedule_finalize_retry(item, ctx.now)
+                continue
             self._finalize_ready_item(
                 request.item,
                 request.pending_key,
@@ -2117,9 +2138,16 @@ class PostprocessService(OwnerDelegator):
     def _flush_settled_status(self, ctx: PostprocessBatchContext) -> None:
         """批次收尾统一回写历史状态，把逐文件 N 次整表重写收敛为每批次一次。"""
         successes, failures = ctx.settled_success, ctx.settled_failure
-        ctx.settled_success, ctx.settled_failure = set(), {}
+        ctx.settled_success, ctx.settled_failure = {}, {}
         if successes:
-            self._mark_offline_history_status_batch(successes, "成功")
+            self._mark_offline_history_status_batch(
+                set(successes), "成功", final_paths=successes,
+            )
+            counts = {}
+            for path, _ in successes.values():
+                counts[path] = counts.get(path, 0) + 1
+            for path, count in counts.items():
+                logger.info(f"{self._cloud_drive_name()}已复核 {count} 个文件，最终网盘目录：{path}")
         by_reason: Dict[str, Set[str]] = {}
         for pending_key, reason in failures.items():
             by_reason.setdefault(reason, set()).add(pending_key)

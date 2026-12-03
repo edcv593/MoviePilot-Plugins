@@ -1116,6 +1116,7 @@ class HistoryService(OwnerDelegator):
 
     def _mark_offline_history_status_batch(
             self, pending_keys: Set[str], status: str, reason: str = "",
+            final_paths: Optional[Dict[str, Tuple[str, str]]] = None,
     ) -> None:
         """按 finalize_key 收敛历史状态。
 
@@ -1128,6 +1129,7 @@ class HistoryService(OwnerDelegator):
         }
         if not normalized_keys or not self._get_data or not self._save_data:
             return
+        paths = {str(key).strip().upper(): path for key, path in (final_paths or {}).items()}
         platform_records = []
         changed = False
         with self._offline_pending_lock:
@@ -1145,6 +1147,9 @@ class HistoryService(OwnerDelegator):
                 else:
                     item.pop("failure_reason", None)
                 if status == "成功":
+                    final_path = paths.get(item_key)
+                    if final_path:
+                        item["cloud_dir"], item["file_name"] = final_path
                     platform_records.append(copy.deepcopy(item))
                 changed = True
             if changed:
