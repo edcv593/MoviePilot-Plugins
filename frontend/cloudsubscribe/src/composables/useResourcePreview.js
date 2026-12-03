@@ -3,6 +3,7 @@ import { createPluginApi } from "../api"
 import {
   canPreviewResource,
   getNormalizedResourceType,
+  extractSeasonFromTitle,
   getResourceTypeName,
   getSourceName,
   previewResourceKey,
@@ -242,6 +243,12 @@ export function useResourcePreview({
     if (!emptySelection && !files.length) return
     const fileIds = files.map((file) => file.id).filter(Boolean)
     const fileNames = files.map((file) => file.name).filter(Boolean)
+    const folderSeason = [...previewBreadcrumbs.value].reverse()
+      .map((entry) => extractSeasonFromTitle(entry.name)).find(Boolean)
+    const targetSeasons = [...new Set(fileNames.map(
+      (name) => extractSeasonFromTitle(name) || folderSeason,
+    ).filter(Boolean))]
+    if (!targetSeasons.length && folderSeason) targetSeasons.push(folderSeason)
     const resource = {
       ...previewPendingResource.value,
       resource_type: previewResourceType.value,
@@ -252,6 +259,7 @@ export function useResourcePreview({
       return submitDownload(shareUrl, title, resource, {
         target_cloud: targetCloud,
         is_cross: Boolean(targetCloud && targetCloud !== getNormalizedResourceType(resource)),
+        target_seasons: targetSeasons,
       })
     }
     requestCrossTransfer(resource, action)

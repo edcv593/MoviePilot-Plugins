@@ -190,6 +190,7 @@ import {
   getResourceTypeName,
   getSourceName,
   isOfflineResourceType,
+  extractSeasonFromTitle,
   requiresResourceUnlock,
 } from "../composables/resourceUtils"
 import { createPluginApi } from "../api"
@@ -765,16 +766,6 @@ async function copyToClipboard(text) {
   }
 }
 
-function extractSeasonFromTitle(text) {
-  if (!text) return null
-  const match = String(text).match(/(?:S|Season|第)\s*(\d{1,2})(?:季|\b)/i)
-  if (match && match[1]) {
-    const s = parseInt(match[1], 10)
-    if (s > 0 && s <= 999) return s
-  }
-  return null
-}
-
 async function submitManualDownload(url, title, resItem = null, options = {}) {
   const normalizedUrl = String(url || "").trim()
   const source = String(resItem?.source || previewSource.value || activeChannelTab.value || "manual")
@@ -806,13 +797,16 @@ async function submitManualDownload(url, title, resItem = null, options = {}) {
   }
   let seasons = []
   if (mediaType === "tv") {
-    if (activeDetailSeason.value && Number(activeDetailSeason.value) > 0) {
+    const previewSeasons = options.target_seasons || []
+    const resourceSeason = extractSeasonFromTitle(resItem?.title || title) || Number(resItem?.target_season)
+    if (previewSeasons.length) {
+      seasons = previewSeasons
+    } else if (resourceSeason > 0) {
+      seasons = [resourceSeason]
+    } else if (activeDetailSeason.value && Number(activeDetailSeason.value) > 0) {
       seasons = [Number(activeDetailSeason.value)]
     } else {
-      const explicitSeason = resItem?.target_season || extractSeasonFromTitle(resItem?.title || title)
-      if (explicitSeason) {
-        seasons = [explicitSeason]
-      } else if (Array.isArray(media.seasons) && media.seasons.length) {
+      if (Array.isArray(media.seasons) && media.seasons.length) {
         seasons = media.seasons
           .map((s) => (typeof s === "object" && s !== null ? Number(s.season_number) : Number(s)))
           .filter((v) => v > 0)

@@ -481,13 +481,18 @@ export function previewFileStem(value) {
 
 // 季集工具
 export function extractSeasonFromTitle(text) {
-  if (!text) return null
-  const match = String(text).match(/(?:S|Season|第)\s*(\d{1,2})(?:季|\b)/i)
-  if (match && match[1]) {
-    const s = parseInt(match[1], 10)
-    if (s > 0 && s <= 999) return s
-  }
-  return null
+  const title = String(text || "")
+  const numeric = title.match(/\b(?:Season\s*|S)(\d{1,3})(?=E\d|\b)|第\s*(\d{1,3})\s*季/i)
+  if (numeric) return Number(numeric[1] || numeric[2]) || null
+
+  const chinese = title.match(/第\s*([一二两三四五六七八九十]{1,3})\s*季/)
+  if (!chinese) return null
+  const digits = "一二三四五六七八九"
+  const number = chinese[1].replace(/两/g, "二")
+  const digit = (value) => value ? digits.indexOf(value) + 1 : 0
+  if (!number.includes("十")) return digit(number) || null
+  const [tens, ones] = number.split("十")
+  return (tens ? digit(tens) : 1) * 10 + digit(ones)
 }
 
 // 筛选翻译表
