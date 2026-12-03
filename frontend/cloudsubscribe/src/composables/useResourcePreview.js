@@ -14,6 +14,7 @@ export function useResourcePreview({
   pluginId,
   submitDownload,
   requestCrossTransfer,
+  onExpired,
 
   showMessage,
 }) {
@@ -155,7 +156,10 @@ export function useResourcePreview({
         file_list: Array.isArray(previewPendingResource.value.file_list) ? previewPendingResource.value.file_list : [],
       })
       if (!isPreviewRequestCurrent(token) || !previewVisible.value) return
-      if (response?.success === false) throw new Error(response.message || "资源预览失败")
+      if (response?.success === false) {
+        if (response.code === "expired_share") onExpired?.(previewPendingResource.value)
+        throw new Error(response.message || "资源预览失败")
+      }
       const data = response?.data?.data || response?.data || {}
       if (data.resource_type) previewResourceType.value = String(data.resource_type).toLowerCase()
       if (data.share_url) {

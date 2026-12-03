@@ -35,6 +35,7 @@ from ...search.types import (
     preview_item,
 )
 from ...utils import parse_magnet_metadata
+from ...utils.share_expiry import is_share_expired
 from ...utils.http_client import (
     build_proxy_url,
     normalize_proxies,
@@ -308,6 +309,9 @@ class SearchApi(OwnerDelegator):
 
             if "\\" in url or resource_type_from_url(url) != resource_type:
                 return {"success": False, "message": "资源链接格式或类型无效"}
+
+            if is_share_expired(url):
+                return {"success": False, "code": "expired_share", "message": "分享已确认失效，请选择其他资源"}
 
             try:
                 provider_name, service = self._cloud_drive_registry.require_share_transfer(
@@ -1139,6 +1143,8 @@ class SearchApi(OwnerDelegator):
                 if not isinstance(item, dict):
                     continue
                 url = str(item.get("url") or item.get("share_url") or "").strip()
+                if url and is_share_expired(url):
+                    continue
                 raw_type = item.get("resource_type") or item.get("pan_type")
                 r_type = resource_type_from_url(url) or normalize_resource_type(raw_type)
                 # 资源弹窗保留各支持网盘的全部候选，但仍隐藏当前转存链路无法处理的类型。

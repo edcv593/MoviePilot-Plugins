@@ -20,6 +20,7 @@ from ...search.types import (
     resource_type_name,
 )
 from ...utils.cache import create_platform_ttl_cache
+from ...utils.share_expiry import is_share_expired
 
 _RECENT_MANUAL_SUBMITS = create_platform_ttl_cache(
     "sync:manual_submits", maxsize=256, ttl=4
@@ -725,6 +726,12 @@ class SyncApi(OwnerDelegator):
             })
         invalid_links = []
         for index, link in enumerate(links, start=1):
+            if is_share_expired(link):
+                return {
+                    "success": False,
+                    "code": "expired_share",
+                    "message": f"第 {index} 条分享已确认失效，请选择其他资源",
+                }
             metadata = resource_meta_by_url.get(link) or (
                 resource_items[index - 1] if index <= len(resource_items) else {}
             )

@@ -344,6 +344,9 @@ class QuarkShareService:
                 self.client.is_success(result)
                 and result.get("task_success", True) is not False
         )
+        if success:
+            self._files.refresh_directories()
+            logger.info(f"夸克已接受转存：{len(normalized) or '全部'} 个文件，保存目录 {save_path}")
         if not success:
             message = str(result.get("message") or result.get("msg") or "")
             if is_expired_share_error(message=message):

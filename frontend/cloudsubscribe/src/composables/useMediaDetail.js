@@ -7,29 +7,15 @@ import {
   getResourceTypeRank,
   getSourceName,
   isPointUnlockResource,
+  previewResourceKey,
   responseItems,
 } from "./resourceUtils"
 import { createPluginApi } from "../api"
 
-// 媒体渠道搜索结果的前端内存缓存（15分钟有效）
-const mediaSearchMemoryCache = new Map()
-const MEDIA_SEARCH_CACHE_TTL = 15 * 60 * 1000
 const mediaSearchCacheRevision = ref(0)
 
 export function clearMediaSearchCache() {
-  mediaSearchMemoryCache.clear()
   mediaSearchCacheRevision.value += 1
-}
-
-function getMediaCacheKey(media) {
-  if (!media) return ""
-  const id = media.tmdb_id || media.douban_id || media.media_id || media.imdb_id || ""
-  const title = String(media.title || "")
-    .trim()
-    .toLowerCase()
-  const year = String(media.year || "").trim()
-  const type = String(media.media_type || "movie").trim()
-  return `${type}:${id}:${title}:${year}`
 }
 
 export function isCancellationError(error) {
@@ -298,19 +284,18 @@ export function useMediaDetail({ api, pluginId, pluginConfig, showMessage }) {
     availableChannels.value = list
   }
 
+  function removeExpiredResource(resource) {
+    const key = previewResourceKey(resource)
+    channelResults.value = Object.fromEntries(
+      Object.entries(channelResults.value).map(([channel, rows]) =>
+        [channel, rows.filter((item) => previewResourceKey(item) !== key)],
+      ),
+    )
+  }
+
   async function searchChannel(channelKey, force = false) {
     if (!channelKey || !activeMedia.value || (!force && channelSearched.value[channelKey])) return
     if (!detailVisible.value) return
-    if (force) {
-      const mKey = getMediaCacheKey(activeMedia.value)
-      if (mKey && mediaSearchMemoryCache.has(mKey)) {
-        const entry = mediaSearchMemoryCache.get(mKey)
-        delete entry.results?.[channelKey]
-        delete entry.searched?.[channelKey]
-        delete entry.elapsed?.[channelKey]
-      }
-    }
-
     // 中止该渠道之前的检索，避免重复堆叠请求
     if (channelAbortControllers.has(channelKey)) {
       try {
@@ -353,16 +338,6 @@ export function useMediaDetail({ api, pluginId, pluginConfig, showMessage }) {
         if (result.data?.main_cloud_drive && pluginConfig?.value)
           pluginConfig.value.cloud_drive = result.data.main_cloud_drive
 
-        // 缓存该媒体的渠道搜索结果
-        const mKey = getMediaCacheKey(activeMedia.value)
-        if (mKey) {
-          const entry = mediaSearchMemoryCache.get(mKey) || { results: {}, searched: {}, elapsed: {}, time: Date.now() }
-          entry.results[channelKey] = channelResults.value[channelKey]
-          entry.searched[channelKey] = true
-          entry.elapsed[channelKey] = channelElapsed.value[channelKey]
-          entry.time = Date.now()
-          mediaSearchMemoryCache.set(mKey, entry)
-        }
       } else {
         if (detailVisible.value) {
           showMessage?.(result?.message || `${getSourceName(channelKey)} 检索失败`, "warning")
@@ -394,19 +369,7 @@ export function useMediaDetail({ api, pluginId, pluginConfig, showMessage }) {
   }
   async function openMediaDetail(item) {
     abortAllActiveSearches()
-    const key = getMediaCacheKey(item)
-    const cached = mediaSearchMemoryCache.get(key)
-    if (cached && Date.now() - cached.time < MEDIA_SEARCH_CACHE_TTL) {
-      channelResults.value = { ...(cached.results || {}) }
-      channelLoading.value = {}
-      channelSearched.value = { ...(cached.searched || {}) }
-      channelElapsed.value = { ...(cached.elapsed || {}) }
-      activeResourceTab.value = ""
-      resourceSearchQuery.value = ""
-      selectedResourceSpecs.value = []
-    } else {
-      resetChannelState()
-    }
+    resetChannelState()
     try {
       const stillOpen = await openMedia(item)
       if (!stillOpen) return
@@ -504,6 +467,7 @@ export function useMediaDetail({ api, pluginId, pluginConfig, showMessage }) {
     currentChannelFilteredResources,
     openMediaDetail,
     searchChannel,
+    removeExpiredResource,
     onChannelTabChange,
     getChannelCount,
     closeMediaDetail,

@@ -352,6 +352,7 @@ const {
   currentChannelFilteredResources,
   openMediaDetail,
   searchChannel,
+  removeExpiredResource,
   onChannelTabChange,
   getChannelCount,
   closeMediaDetail,
@@ -393,6 +394,7 @@ const {
   pluginId: resourcePluginId,
   submitDownload: submitManualDownload,
   requestCrossTransfer: openCrossTransferDialog,
+  onExpired: removeExpiredResource,
   showMessage,
 })
 const unlockDialogVisible = ref(false)
@@ -794,6 +796,7 @@ async function submitManualDownload(url, title, resItem = null, options = {}) {
   if (response?.success) {
     showMessage(response.message || `${actionName}任务已提交，结果可在网盘订阅任务中查看`, "info")
   } else {
+    if (response?.code === "expired_share") removeExpiredResource(resItem)
     showMessage(response?.message || `${actionName}任务提交失败`, "error")
   }
 }
