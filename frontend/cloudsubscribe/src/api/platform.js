@@ -1,6 +1,6 @@
 /** MoviePilot 平台级端点（非插件自有路径）。 */
 
-import { readValue } from "./client"
+import { readValue, unwrapResponse } from "./client"
 
 export function createPlatformApi(api) {
   const resolveApi = () => readValue(api) || {}
@@ -16,6 +16,9 @@ export function createPlatformApi(api) {
     },
     market(params) {
       return resolveApi().get("plugin/", params)
+    },
+    async subscribe(payload) {
+      return unwrapResponse(await resolveApi().post("subscribe/", payload))
     },
   }
 }

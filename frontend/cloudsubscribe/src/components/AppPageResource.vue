@@ -1,5 +1,19 @@
 <template>
   <div class="cloud-resource-page">
+    <form class="d-flex align-center ga-2 mb-2" role="search" @submit.prevent="handleMediaSearch(mediaSearchText)">
+      <v-text-field
+        ref="searchInputRef"
+        v-model="mediaSearchText"
+        label="搜索电影或剧集"
+        prepend-inner-icon="mdi-magnify"
+        density="compact"
+        variant="outlined"
+        maxlength="100"
+        hide-details
+        clearable />
+      <v-btn type="submit" color="primary" :loading="searching" :disabled="!mediaSearchText?.trim()">搜索</v-btn>
+    </form>
+
     <TabsHeader
       v-if="!isHeaderTabInjected"
       :tabs="recommendTabs"
@@ -89,7 +103,22 @@
       :open-cross-transfer-dialog="openCrossTransferDialog"
       :api="api"
       :plugin-id="pluginId"
-      :show-message="showMessage" />
+      :show-message="showMessage">
+      <template #subscribe-action>
+        <v-btn
+          v-if="isSearchMode && selectedSubscription"
+          class="my-2"
+          color="primary"
+          prepend-icon="mdi-bookmark-plus-outline"
+          :loading="subscribing"
+          :disabled="detailLoading || subscribedItems.has(subscriptionKey)"
+          @click="subscribeSelectedMedia">
+          {{ subscribedItems.has(subscriptionKey)
+            ? "已订阅"
+            : selectedSubscription.season ? `订阅第 ${selectedSubscription.season} 季` : "添加订阅" }}
+        </v-btn>
+      </template>
+    </DetailDialog>
 
     <UnlockDialog
       v-model="unlockDialogVisible"
@@ -287,6 +316,7 @@ const isMobile = computed(() => display.mobile?.value || display.smAndDown?.valu
 
 const activePluginConfig = ref({ cloud_drive: "115" })
 const searchInputRef = ref(null)
+const mediaSearchText = ref("")
 
 const recommendTabs = [
   { value: "tmdb_trending", title: "流行趋势", icon: "mdi-fire" },
@@ -322,11 +352,16 @@ const {
 const {
   isSearchMode,
   currentSearchText,
+  searching,
+  handleSearch: handleMediaSearch,
   exitSearchMode,
   setup: setupTopSearchInterceptor,
   cleanup: cleanupTopSearchInterceptor,
 } = useSearchIntercept({
-  onSearch: performSearch,
+  onSearch: (keyword) => {
+    mediaSearchText.value = keyword
+    return performSearch(keyword)
+  },
   onExit: () => {
     currentPage.value = 1
     hasMore.value = true
@@ -363,6 +398,44 @@ const {
   pluginConfig: activePluginConfig,
   showMessage,
 })
+const subscribing = ref(false)
+const subscribedItems = ref(new Set())
+const selectedSubscription = computed(() => {
+  const media = activeMedia.value
+  const id = Number(media?.tmdb_id)
+  if (!Number.isSafeInteger(id) || id <= 0 || !["movie", "tv"].includes(media?.media_type)) return null
+  const tv = media.media_type === "tv"
+  const season = Number(activeDetailSeason.value)
+  if (tv && (!Number.isSafeInteger(season) || season < 1)) return null
+  return {
+    name: media.title || "",
+    type: tv ? "电视剧" : "电影",
+    media_source: "themoviedb",
+    media_id: String(id),
+    ...(tv ? { season } : {}),
+  }
+})
+const subscriptionKey = computed(() => {
+  const item = selectedSubscription.value
+  return item ? `${item.type}:${item.media_id}:${item.season ?? ""}` : ""
+})
+
+async function subscribeSelectedMedia() {
+  const payload = selectedSubscription.value
+  const key = subscriptionKey.value
+  if (!payload || subscribing.value || subscribedItems.value.has(key)) return
+  subscribing.value = true
+  try {
+    const response = await pluginApi.platform.subscribe(payload)
+    if (!response?.success) throw new Error(response?.message || "添加订阅失败")
+    subscribedItems.value.add(key)
+    showMessage(response.message || "已加入 MoviePilot 订阅", "success")
+  } catch (error) {
+    showMessage(error.message || "添加订阅失败", "error")
+  } finally {
+    subscribing.value = false
+  }
+}
 const downloadingIndex = ref(-1)
 const {
   previewVisible,

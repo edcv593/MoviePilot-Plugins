@@ -134,8 +134,9 @@ export function useMediaData({ api, pluginId, showMessage }) {
 
   // 推荐加载
   async function loadRecommend(sourceName, page = 1, append = false, force = false) {
+    if (append && (loadingMore.value || !hasMore.value || loadingMedias.value)) return
+    const token = ++currentRecommendToken
     if (append) {
-      if (loadingMore.value || !hasMore.value || loadingMedias.value) return
       loadingMore.value = true
     } else {
       const cached = recommendTabCache.get(sourceName)
@@ -153,7 +154,6 @@ export function useMediaData({ api, pluginId, showMessage }) {
       mediaItems.value = []
     }
 
-    const token = ++currentRecommendToken
     try {
       const res = await pluginApi.resource.recommend({
         source: sourceName,
@@ -279,7 +279,9 @@ export function useMediaData({ api, pluginId, showMessage }) {
   }
 
   async function performSearch(keyword) {
+    const token = ++currentRecommendToken
     loadingMedias.value = true
+    loadingMore.value = false
     hasMore.value = false
     mediaItems.value = []
     resetMediaFilters()
@@ -288,16 +290,19 @@ export function useMediaData({ api, pluginId, showMessage }) {
         title: keyword,
         media_type: "",
       })
+      if (token !== currentRecommendToken) return
       if (result?.success !== false) {
         mediaItems.value = prepareMediaItems(responseItems(result))
       } else {
         showMessage(result?.message || "搜索失败", "error")
       }
     } catch (err) {
-      showMessage(`搜索出错: ${err.message || err}`, "error")
+      if (token === currentRecommendToken) showMessage(`搜索出错: ${err.message || err}`, "error")
     } finally {
-      loadingMedias.value = false
-      hasMore.value = false
+      if (token === currentRecommendToken) {
+        loadingMedias.value = false
+        hasMore.value = false
+      }
     }
   }
 

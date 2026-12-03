@@ -10,6 +10,7 @@ export function useSearchIntercept({ onSearch, onExit }) {
   const searching = ref(false)
 
   let originalSearchPlaceholder = ""
+  let searchRequest = 0
 
   function closeTopSearchDialog() {
     const closeBtn = document.querySelector(
@@ -25,12 +26,16 @@ export function useSearchIntercept({ onSearch, onExit }) {
   async function handleSearch(keyword) {
     const kw = (typeof keyword === "string" ? keyword : searchKeyword.value)?.trim()
     if (!kw) return
+    const request = ++searchRequest
     searchKeyword.value = kw
     searching.value = true
     isSearchMode.value = true
     currentSearchText.value = kw
-    await onSearch?.(kw)
-    searching.value = false
+    try {
+      await onSearch?.(kw)
+    } finally {
+      if (request === searchRequest) searching.value = false
+    }
   }
 
   function handleTopSearchKeydown(e) {
@@ -101,6 +106,8 @@ export function useSearchIntercept({ onSearch, onExit }) {
   }
 
   function exitSearchMode() {
+    searchRequest += 1
+    searching.value = false
     isSearchMode.value = false
     searchKeyword.value = ""
     currentSearchText.value = ""

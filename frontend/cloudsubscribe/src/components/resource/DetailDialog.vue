@@ -178,6 +178,7 @@
               {{ activeMedia.overview || "暂无作品简介。" }}
             </p>
 
+            <slot name="subscribe-action" />
             <div v-if="activeMedia.media_type === 'tv' && activeMediaSeasons.length" class="media-episode-console mt-2">
               <div class="console-header d-flex align-center justify-space-between mb-1.5">
                 <div class="season-switcher d-flex align-center ga-1.5 flex-wrap">
