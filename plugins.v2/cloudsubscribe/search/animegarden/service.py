@@ -191,7 +191,6 @@ class AnimeGardenSearchService:
         return normalized[:limit]
 
     def clear_cache(self) -> int:
-        with self._lock:
-            count = len(self._cache)
-            self._cache.clear()
-            return count
+        count = len(list(self._search_cache.items()))
+        self._search_cache.clear()
+        return count
