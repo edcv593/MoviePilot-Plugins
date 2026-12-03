@@ -112,7 +112,8 @@ class TelevisionSyncProcessor(OwnerDelegator):
                 total_ep = season_total_episodes(mediainfo, season)
             expected_episodes = set(range(start_ep, total_ep + 1)) if total_ep >= start_ep else set()
             discover_manual_episodes = bool(
-                manual_resources and transient_target and not expected_episodes
+                manual_resources and transient_target
+                and (explicit_selection or not expected_episodes)
             )
             missing_episodes: List[int] = []
             discovered_manual_episodes: Set[int] = set()
@@ -126,8 +127,8 @@ class TelevisionSyncProcessor(OwnerDelegator):
                 subscribe=subscribe,
                 mediainfo=mediainfo,
                 season=season,
-                start_episode=start_ep,
-                total_episode=total_ep,
+                start_episode=1 if discover_manual_episodes else start_ep,
+                total_episode=0 if discover_manual_episodes else total_ep,
             )
             if not cloud_valid:
                 logger.warning(
@@ -609,7 +610,9 @@ class TelevisionSyncProcessor(OwnerDelegator):
                                 logger.info(
                                     f"{search_prefix} 未匹配到可转存文件："
                                     f"分享中识别到 {video_count} 个视频，"
-                                    f"缺失集数中有 {len(matched_episode_numbers)} 集出现在候选中"
+                                    f"分享集数 {self._format_episode_ranges(share_episodes)}，"
+                                    f"目标网盘已有 {self._format_episode_ranges(set(cloud_episodes))}，"
+                                    f"本次匹配 {len(matched_episode_numbers)} 集"
                                 )
                             continue
 

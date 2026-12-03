@@ -418,16 +418,16 @@
 
                 <v-btn
                   v-if="canPreviewResource(res)"
-                  icon="mdi-folder-eye-outline"
                   size="small"
                   color="primary"
                   variant="tonal"
-                  class="res-btn-icon"
                   :loading="previewingKey === previewResourceKey(res)"
                   :disabled="Boolean(previewingKey)"
                   title="预览目录"
                   aria-label="预览目录"
-                  @click.stop="previewResource(res)" />
+                  @click.stop="previewResource(res)">
+                  预览
+                </v-btn>
 
                 <v-btn
                   v-if="res.url"
@@ -455,16 +455,16 @@
 
                 <v-btn
                   v-else
-                  icon="mdi-cloud-download"
                   size="small"
                   color="primary"
                   variant="flat"
-                  class="res-btn-icon res-btn-primary"
                   :loading="downloadingIndex === idx"
                   :disabled="downloadingIndex !== -1"
                   title="选择目标网盘并转存"
                   aria-label="选择目标网盘并转存"
-                  @click.stop="openCrossTransferDialog(res, idx)" />
+                  @click.stop="openCrossTransferDialog(res, idx)">
+                  转存
+                </v-btn>
               </div>
             </div>
             <div class="resource-row-meta d-flex align-center flex-wrap ga-1.5 mt-1">
