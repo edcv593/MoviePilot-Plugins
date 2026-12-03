@@ -3,7 +3,7 @@
     <v-card class="rounded-xl overflow-hidden border">
       <v-card-title class="px-5 pt-4 pb-2 font-weight-bold d-flex align-center">
         <v-icon icon="mdi-swap-horizontal-bold" color="deep-purple" class="mr-2" />
-        选择跨盘目标网盘
+        选择转存目标网盘
       </v-card-title>
       <v-card-text class="px-5 py-3">
         <div class="mb-3 text-caption text-medium-emphasis">
@@ -29,7 +29,7 @@
       </v-card-text>
       <v-card-actions class="px-5 pb-4 pt-1 justify-end ga-2">
         <v-btn variant="text" size="small" @click="model = false">取消</v-btn>
-        <v-btn variant="elevated" size="small" :loading="loading" @click="$emit('confirm')">确认跨盘转存</v-btn>
+        <v-btn variant="elevated" size="small" :loading="loading" :disabled="!target" @click="$emit('confirm')">{{ sourceKey === target ? "确认同盘转存" : "确认跨盘转存" }}</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
@@ -39,6 +39,7 @@ import { computed } from "vue"
 
 const props = defineProps({
   modelValue: Boolean,
+  sourceKey: { type: String, default: "" },
   sourceName: { type: String, default: "" },
   target: { type: String, default: "" },
   drives: { type: Array, default: () => [] },

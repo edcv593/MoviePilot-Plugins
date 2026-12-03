@@ -523,7 +523,8 @@ class TelevisionSyncProcessor(OwnerDelegator):
                                 if is_cross_batch
                                 else "目标网盘分享未识别到目标季集数"
                             )
-                            logger.debug(
+                            log_skip = logger.info if manual_resources else logger.debug
+                            log_skip(
                                 f"{reason}：{mediainfo.title_year} "
                                 f"S{season:02d}，已跳过该资源"
                             )
@@ -599,6 +600,12 @@ class TelevisionSyncProcessor(OwnerDelegator):
                                 f"{StringUtils.format_ep([ep for ep, _ in matched_pairs])}"
                             )
                         if not matched_items:
+                            if manual_resources:
+                                logger.info(
+                                    f"{search_prefix} 未匹配到可转存文件："
+                                    f"分享中识别到 {video_count} 个视频，"
+                                    f"缺失集数中有 {len(matched_episode_numbers)} 集出现在候选中"
+                                )
                             continue
 
                         cloud_resource = self._is_cloud_resource_url(share_url)

@@ -86,7 +86,6 @@
       :preview-resource="previewResource"
       :copy-to-clipboard="copyToClipboard"
       :handle-quick-download="handleQuickDownload"
-      :is-cross-transfer-resource="isCrossTransferResource"
       :open-cross-transfer-dialog="openCrossTransferDialog"
       :api="api"
       :plugin-id="pluginId"
@@ -124,6 +123,7 @@
     <CrossTransferDialog
       v-model="crossDialogVisible"
       :source-name="crossSourceDriveName"
+      :source-key="crossSourceDriveKey"
       :target="crossTargetDrive"
       :drives="selectableTargetDrives"
       :icon="getResourceTypeIcon(crossTargetDrive)"
@@ -392,7 +392,6 @@ const {
   pluginId: resourcePluginId,
   submitDownload: submitManualDownload,
   requestCrossTransfer: openCrossTransferDialog,
-  isCrossTransfer: isCrossTransferResource,
   showMessage,
 })
 const unlockDialogVisible = ref(false)
@@ -554,23 +553,20 @@ const crossSubmitting = ref(false)
 const crossSourceDriveName = ref("")
 const crossSourceDriveKey = ref("")
 
-const selectableTargetDrives = computed(() => {
-  return (availableDrives.value || []).filter(
-    (drive) => String(drive?.key || "").toLowerCase() !== crossSourceDriveKey.value,
-  )
-})
+const selectableTargetDrives = computed(() =>
+  availableDrives.value.filter((drive) =>
+    drive.key === crossSourceDriveKey.value ? drive.share_transfer : drive.cross_transfer,
+  ),
+)
 
 function openCrossTransferDialog(res, actionOrIndex) {
-  const src = String(res?.resource_type || "").toLowerCase()
+  const src = getNormalizedResourceType(res)
   crossSourceDriveKey.value = src
-  crossSourceDriveName.value = getResourceTypeName(src) || "异构网盘"
-  const mainDrive = String(activePluginConfig.value?.cloud_drive || "115").toLowerCase()
-  if (src !== mainDrive) {
-    crossTargetDrive.value = mainDrive
-  } else {
-    const candidate = (availableDrives.value || []).find((d) => d.key !== src)
-    crossTargetDrive.value = candidate?.key || "115"
-  }
+  crossSourceDriveName.value = getResourceTypeName(src) || "网盘"
+  const targets = selectableTargetDrives.value
+  const mainDrive = activePluginConfig.value?.cloud_drive || "115"
+  crossTargetDrive.value = [src, mainDrive].find((key) => targets.some((drive) => drive.key === key))
+    || targets[0]?.key || ""
 
   if (typeof actionOrIndex === "function") {
     crossPendingAction.value = actionOrIndex
@@ -578,9 +574,10 @@ function openCrossTransferDialog(res, actionOrIndex) {
     crossPendingAction.value = async (targetCloud) => {
       downloadingIndex.value = typeof actionOrIndex === "number" ? actionOrIndex : -1
       try {
+        if (requiresResourceUnlock(res) && !(await unlockResource(res, actionOrIndex))) return
         await submitManualDownload(res.url, res.title, res, {
           target_cloud: targetCloud,
-          is_cross: true,
+          is_cross: targetCloud !== src,
         })
       } finally {
         downloadingIndex.value = -1
@@ -602,7 +599,7 @@ async function confirmCrossTransfer() {
     }
     crossDialogVisible.value = false
   } catch (err) {
-    showMessage(`跨盘转存失败: ${err.message || err}`, "error")
+    showMessage(`转存失败: ${err.message || err}`, "error")
   } finally {
     crossSubmitting.value = false
   }

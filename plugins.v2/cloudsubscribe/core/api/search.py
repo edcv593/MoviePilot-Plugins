@@ -1197,18 +1197,23 @@ class SearchApi(OwnerDelegator):
             )
         ]
 
-        # 只暴露同时支持本地写入与文件查询的网盘，避免前端提供不可用的跨盘目标。
+        # 同盘转存与跨盘上传的目标能力不同。
         available_drives = []
         registry = getattr(self, "_cloud_drive_registry", None)
         if registry:
             for drive in registry.available():
-                if (
-                        drive.supports(CloudDriveCapability.LOCAL_UPLOAD)
-                        and drive.supports(CloudDriveCapability.FILE_QUERY)
-                ):
+                share_transfer = drive.supports(CloudDriveCapability.SHARE_TRANSFER)
+                cross_transfer = (
+                    share_transfer
+                    and drive.supports(CloudDriveCapability.LOCAL_UPLOAD)
+                    and drive.supports(CloudDriveCapability.FILE_QUERY)
+                )
+                if share_transfer:
                     available_drives.append({
                         "key": drive.key,
                         "name": drive.name,
+                        "share_transfer": share_transfer,
+                        "cross_transfer": cross_transfer,
                     })
 
         return {

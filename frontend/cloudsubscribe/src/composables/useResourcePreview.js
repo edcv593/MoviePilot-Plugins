@@ -14,7 +14,7 @@ export function useResourcePreview({
   pluginId,
   submitDownload,
   requestCrossTransfer,
-  isCrossTransfer,
+
   showMessage,
 }) {
   const pluginApi = createPluginApi(api, pluginId)
@@ -243,15 +243,13 @@ export function useResourcePreview({
       resource_type: previewResourceType.value,
       ...(files.length ? { target_file_ids: fileIds, target_file_names: fileNames } : {}),
     }
-    const cross = isCrossTransfer(resource)
     const action = async (targetCloud = "") => {
       await submitDownload(getPreviewShareUrl(), title, resource, {
         target_cloud: targetCloud,
-        is_cross: cross,
+        is_cross: Boolean(targetCloud && targetCloud !== getNormalizedResourceType(resource)),
       })
     }
-    if (cross) requestCrossTransfer(resource, action)
-    else await action()
+    requestCrossTransfer(resource, action)
   }
 
   async function handleSingleFileTransfer(file) {

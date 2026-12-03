@@ -98,6 +98,7 @@ class UpgradeService(OwnerDelegator):
                     manual_resources=manual_resources,
                     manual_upgrade=False,
                     target_episodes=target_episodes,
+                    transient_target=transient_target,
                 )
 
             # 读取已有评分，并以整季整理历史、插件历史和 Emby 构建统一基线。

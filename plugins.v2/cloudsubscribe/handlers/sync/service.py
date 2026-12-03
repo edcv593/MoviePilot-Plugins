@@ -461,7 +461,7 @@ class SyncHandler:
         self._notification_batch_timer: Optional[threading.Timer] = None
         self._media_server_resolver = MediaServerResolver()
         MediaServerResolver.configure(media_servers)
-        self._offline_pending_lock = threading.RLock()
+        self._offline_pending_lock = _get_val("offline_pending_lock") or threading.RLock()
         self._pt_upgrade_lock = threading.RLock()
         self._pt_upgrade_active = set()
         self._platform_history_lock = threading.RLock()
@@ -2171,6 +2171,7 @@ class SyncHandler:
         return {
             **current,
             "pending_key": pending_key,
+            "target_drive_key": getattr(self._cloud_drive, "key", ""),
             "task_type": task_type,
             "task_id": pending_task_id,
             "source_sha1": source_hash,

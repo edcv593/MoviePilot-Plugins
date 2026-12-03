@@ -453,19 +453,6 @@
                   @click.stop="handleQuickDownload(res, idx)" />
 
                 <v-btn
-                  v-else-if="isCrossTransferResource(res)"
-                  icon="mdi-swap-horizontal"
-                  size="small"
-                  color="primary"
-                  variant="flat"
-                  class="res-btn-icon res-btn-primary"
-                  :loading="downloadingIndex === idx"
-                  :disabled="downloadingIndex !== -1"
-                  title="跨盘转存"
-                  aria-label="跨盘转存"
-                  @click.stop="openCrossTransferDialog(res, idx)" />
-
-                <v-btn
                   v-else
                   icon="mdi-cloud-download"
                   size="small"
@@ -474,9 +461,9 @@
                   class="res-btn-icon res-btn-primary"
                   :loading="downloadingIndex === idx"
                   :disabled="downloadingIndex !== -1"
-                  title="一键转存"
-                  aria-label="一键转存"
-                  @click.stop="handleQuickDownload(res, idx)" />
+                  title="选择目标网盘并转存"
+                  aria-label="选择目标网盘并转存"
+                  @click.stop="openCrossTransferDialog(res, idx)" />
               </div>
             </div>
             <div class="resource-row-meta d-flex align-center flex-wrap ga-1.5 mt-1">
@@ -534,7 +521,6 @@ import {
   getSourceName as defaultGetSourceName,
   getTagColorClass as defaultGetTagColorClass,
   handlePosterError as defaultHandlePosterError,
-  isCrossTransferResource as defaultIsCrossTransferResource,
   isPointUnlockResource as defaultIsPointUnlockResource,
   previewResourceKey as defaultPreviewResourceKey,
   requiresResourceUnlock,
@@ -587,7 +573,6 @@ const props = defineProps({
   previewResource: { type: Function, default: null },
   copyToClipboard: { type: Function, default: null },
   handleQuickDownload: { type: Function, default: null },
-  isCrossTransferResource: { type: Function, default: null },
   openCrossTransferDialog: { type: Function, default: null },
   api: { type: Object, default: null },
   pluginId: { type: String, default: "CloudSubscribe" },
@@ -711,8 +696,6 @@ const canPreviewResource = (res) =>
   props.canPreviewResource ? props.canPreviewResource(res) : defaultCanPreviewResource(res)
 const previewResourceKey = (res) =>
   props.previewResourceKey ? props.previewResourceKey(res) : defaultPreviewResourceKey(res)
-const isCrossTransferResource = (res) =>
-  props.isCrossTransferResource ? props.isCrossTransferResource(res) : defaultIsCrossTransferResource(res)
 const copyToClipboard = (text) => (props.copyToClipboard ? props.copyToClipboard(text) : defaultCopyToClipboard(text))
 const RAW_ICONS = props.rawIcons && Object.keys(props.rawIcons).length ? props.rawIcons : DEFAULT_RAW_ICONS
 

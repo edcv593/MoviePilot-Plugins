@@ -119,7 +119,10 @@ class SyncApi(OwnerDelegator):
         normalized = normalize_resource_type(resource_type)
         registry = getattr(self, "_cloud_drive_registry", None)
         if registry:
-            provider = registry.get(normalized)
+            try:
+                provider = registry.get(normalized)
+            except KeyError:
+                provider = None
             if provider and provider.supports(CloudDriveCapability.SHARE_TRANSFER):
                 return provider.require(CloudDriveCapability.SHARE_TRANSFER)
         if self._cloud_drive and normalized == getattr(self._cloud_drive, "key", ""):
@@ -383,7 +386,8 @@ class SyncApi(OwnerDelegator):
                     res_list[0].get("url") or res_list[0].get("resource_ref") or res_list[0].get("title") or "")
             elif res_list and isinstance(res_list, list):
                 first_key = str(res_list[0])
-            fingerprint = f"{sub_id_check}:{raw_m.get('tmdb_id')}:{raw_m.get('media_type')}:{first_key}"
+            target_key = normalize_resource_type((payload or {}).get("target_cloud"))
+            fingerprint = f"{sub_id_check}:{raw_m.get('tmdb_id')}:{raw_m.get('media_type')}:{target_key}:{first_key}"
             if fingerprint in _RECENT_MANUAL_SUBMITS:
                 logger.debug(f"拦截短时间内重复提交的转存请求：{fingerprint}")
                 return {
@@ -475,6 +479,15 @@ class SyncApi(OwnerDelegator):
                 "year": getattr(canonical_media, "year", None) or raw_media.get("year"),
                 "seasons": seasons,
             }
+
+        selected_target = normalize_resource_type((payload or {}).get("target_cloud"))
+        if selected_target:
+            try:
+                target_provider = self._cloud_drive_registry.get(selected_target)
+            except (AttributeError, KeyError):
+                return {"success": False, "message": "所选目标网盘未配置"}
+            if not target_provider.supports(CloudDriveCapability.SHARE_TRANSFER):
+                return {"success": False, "message": "所选目标网盘不支持分享转存"}
 
         resource_list = (payload or {}).get("resources") or []
         if not isinstance(resource_list, list):
@@ -769,7 +782,7 @@ class SyncApi(OwnerDelegator):
                 canonical_media_name = (media_target or {}).get("title")
                 real_title = f"{canonical_media_name} - 资源 {index}" if canonical_media_name else f"手动添加 {index}"
 
-            target_cloud_param = str((payload or {}).get("target_cloud") or "").strip().lower()
+            target_cloud_param = selected_target
             metadata = resource_meta_by_url.get(link) or (
                 resource_items[index - 1] if index <= len(resource_items) else {}
             ) or {}
@@ -781,7 +794,10 @@ class SyncApi(OwnerDelegator):
                 "unlock_points": 0,
                 "skip_history": skip_history,
                 "target_cloud": target_cloud_param,
-                "is_cross": bool(target_cloud_param or (payload or {}).get("is_cross")),
+                "is_cross": (
+                    normalize_resource_type(metadata.get("resource_type") or resource_type) != target_cloud_param
+                    if target_cloud_param else bool((payload or {}).get("is_cross"))
+                ),
                 **{
                     key: metadata[key]
                     for key in (
@@ -812,6 +828,7 @@ class SyncApi(OwnerDelegator):
             "subscribe_id": subscribe_id or None,
             "manual_resources": resources,
             "manual_target": media_target,
+            "manual_target_drive": selected_target,
             "manual_upgrade": bool((payload or {}).get("manual_upgrade")),
         }
         queue_media = media_target or {

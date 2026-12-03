@@ -410,13 +410,14 @@ class SyncRuntimeService(OwnerDelegator):
                 )
         return self._task_id(0, sub_key)
 
-    def _pending_finalize_items(self, subscribe: Any) -> List[Dict[str, Any]]:
-        if not self._sync_handler:
+    def _pending_finalize_items(self, subscribe: Any, sync_handler=None) -> List[Dict[str, Any]]:
+        sync_handler = sync_handler if sync_handler is not None else self._sync_handler
+        if not sync_handler:
             return []
         expected_task_id = self._sync_task_id(subscribe)
         return [
             item
-            for item in self._sync_handler.get_pending_finalize_tasks()
+            for item in sync_handler.get_pending_finalize_tasks()
             if self._pending_task_id(item) == expected_task_id
         ]
 
@@ -666,7 +667,9 @@ class SyncRuntimeService(OwnerDelegator):
             history_snapshot: List[dict],
             exclude_ids: set,
             manual_resources: Optional[List[Dict[str, Any]]] = None,
+            sync_handler=None,
     ) -> Dict[str, Any]:
+        sync_handler = sync_handler if sync_handler is not None else self._sync_handler
         local_history = list(history_snapshot)
         initial_history_count = len(local_history)
         transfer_details: List[Dict[str, Any]] = []
@@ -715,7 +718,7 @@ class SyncRuntimeService(OwnerDelegator):
                 )
                 try:
                     if getattr(subscribe, "type", "") == MediaType.MOVIE.value:
-                        task_count = self._sync_handler.process_movie_subscribe(
+                        task_count = sync_handler.process_movie_subscribe(
                             subscribe=subscribe,
                             history=local_history,
                             transfer_details=transfer_details,
@@ -725,7 +728,7 @@ class SyncRuntimeService(OwnerDelegator):
                             transient_target=transient_target,
                         )
                     else:
-                        task_count = self._sync_handler.process_tv_subscribe(
+                        task_count = sync_handler.process_tv_subscribe(
                             subscribe=subscribe,
                             history=local_history,
                             transfer_details=transfer_details,
@@ -738,7 +741,7 @@ class SyncRuntimeService(OwnerDelegator):
                             all_target_seasons=all_target_seasons,
                         )
                     stopped = bool(task_event and task_event.is_set())
-                    pending_items = self._pending_finalize_items(subscribe)
+                    pending_items = self._pending_finalize_items(subscribe, sync_handler)
                     pending_count = len(pending_items)
                     postprocess_phase, postprocess_message = (
                         self._postprocessing_text(pending_items)
@@ -806,9 +809,9 @@ class SyncRuntimeService(OwnerDelegator):
                     except AttributeError:
                         pass
         finally:
-            if hasattr(self._sync_handler, "clear_series_sync_caches"):
+            if hasattr(sync_handler, "clear_series_sync_caches"):
                 try:
-                    self._sync_handler.clear_series_sync_caches()
+                    sync_handler.clear_series_sync_caches()
                 except Exception:
                     pass
 
@@ -1176,6 +1179,7 @@ class SyncRuntimeService(OwnerDelegator):
             sync_handler: Any,
             offline_service: Optional[Any],
             kwargs: Dict[str, Any],
+            target_keys: Optional[Set[str]] = None,
     ) -> Dict[str, Any]:
         groups = sync_handler.get_due_offline_task_groups(
             force=bool(kwargs.get("force")),
@@ -1189,10 +1193,12 @@ class SyncRuntimeService(OwnerDelegator):
                    and task.get("postprocess_stop_token")
                 for pending_key in task.get("postprocess_stop_pending_keys") or set()
             }
-        if stopping_keys:
+        if stopping_keys or target_keys is not None:
             filtered_groups = []
             for group in groups:
                 active_keys = set(group["pending_keys"]) - stopping_keys
+                if target_keys is not None:
+                    active_keys &= target_keys
                 if not active_keys:
                     continue
                 filtered_group = dict(group)
@@ -1260,10 +1266,18 @@ class SyncRuntimeService(OwnerDelegator):
         totals["pending"] = len(sync_handler.get_pending_finalize_tasks())
         return totals
 
+    def _new_target_sync_handler(self, drive):
+        from ...handlers import SyncHandler
+
+        return SyncHandler(
+            plugin=self._owner,
+            cloud_drive=drive,
+            offline_pending_lock=self._sync_handler._offline_pending_lock,
+        )
+
     def _run_offline_monitor(self, **kwargs: Any) -> Dict[str, Any]:
         """按媒体队列并发执行网盘文件终态检查。"""
         sync_handler = self._sync_handler
-        offline_service = self._offline_task_service()
         if not sync_handler:
             return {
                 "checked": 0,
@@ -1289,14 +1303,44 @@ class SyncRuntimeService(OwnerDelegator):
                 "deferred": 1,
             }
         try:
-            notification_batch_started = sync_handler.begin_notification_batch()
-            try:
-                return self._monitor_offline_task_groups(
-                    sync_handler, offline_service, kwargs
-                )
-            finally:
-                if notification_batch_started:
-                    sync_handler.finish_notification_batch()
+            active_key = getattr(self._cloud_drive, "key", "")
+            pending = sync_handler.get_pending_finalize_tasks()
+            selected = kwargs.get("pending_keys")
+            by_drive = {}
+            for item in pending:
+                key = item["pending_key"]
+                if selected and key not in selected:
+                    continue
+                drive_key = item.get("target_drive_key") or active_key
+                by_drive.setdefault(drive_key, set()).add(key)
+
+            totals = {"checked": 0, "completed": 0, "failed": 0}
+            for drive_key, keys in by_drive.items():
+                target_handler = sync_handler
+                if drive_key != active_key:
+                    try:
+                        drive = self._cloud_drive_registry.get(drive_key)
+                    except KeyError:
+                        logger.warning(f"后处理目标网盘未配置，保留待处理任务：{drive_key}")
+                        continue
+                    target_handler = self._new_target_sync_handler(drive)
+                notification_batch_started = target_handler.begin_notification_batch()
+                try:
+                    options = dict(kwargs)
+                    if target_handler is not sync_handler:
+                        options.pop("offline_tasks", None)
+                        options.pop("offline_tasks_valid", None)
+                    result = self._monitor_offline_task_groups(
+                        target_handler, target_handler._offline_tasks, options, target_keys=keys
+                    )
+                    for field in totals:
+                        totals[field] += int(result.get(field) or 0)
+                finally:
+                    if notification_batch_started:
+                        target_handler.finish_notification_batch()
+                    if target_handler is not sync_handler:
+                        target_handler.close()
+            return {**totals, "pending": len(sync_handler.get_pending_finalize_tasks())}
         finally:
             self._offline_monitor_lock.release()
 

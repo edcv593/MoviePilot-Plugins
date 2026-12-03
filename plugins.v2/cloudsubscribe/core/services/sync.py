@@ -469,7 +469,11 @@ class SyncExecutionService(OwnerDelegator):
             history_search_targets: Optional[List[Dict[str, Any]]] = None,
             upgrade_request: Optional[Dict[str, Any]] = None,
             manual_upgrade: bool = False,
+            sync_handler=None,
     ) -> bool:
+        task_specific_handler = sync_handler is not None
+        sync_handler = sync_handler if task_specific_handler else self._sync_handler
+        cloud_drive = sync_handler._cloud_drive if sync_handler else self._cloud_drive
         if self._stop_requested():
             logger.info("同步任务已收到停止请求，取消执行")
             return False
@@ -491,9 +495,11 @@ class SyncExecutionService(OwnerDelegator):
                 )
             return False
 
-        if not self._cloud_drive:
+        if not cloud_drive:
             logger.error("网盘提供方未初始化，请检查网盘配置")
             return False
+        if manual_resources:
+            logger.info(f"手动转存目标：{cloud_drive.name}")
         required = {
             CloudDriveCapability.AUTHENTICATION,
             CloudDriveCapability.DIRECTORY_READ,
@@ -511,14 +517,14 @@ class SyncExecutionService(OwnerDelegator):
             required.add(CloudDriveCapability.SHARE_TRANSFER)
         missing = [
             capability.value for capability in required
-            if not self._cloud_drive.supports(capability)
+            if not cloud_drive.supports(capability)
         ]
         if missing:
             logger.error(
-                f"{self._cloud_drive.name}缺少订阅同步所需能力：{', '.join(missing)}"
+                f"{cloud_drive.name}缺少订阅同步所需能力：{', '.join(missing)}"
             )
             return False
-        cloud_auth = self._cloud_drive.require(
+        cloud_auth = cloud_drive.require(
             CloudDriveCapability.AUTHENTICATION
         )
 
@@ -531,8 +537,8 @@ class SyncExecutionService(OwnerDelegator):
                 self._search_handler.reset_search_metrics()
         except Exception:
             pass
-        if self._sync_handler:
-            self._sync_handler.reset_sync_metrics()
+        if sync_handler:
+            sync_handler.reset_sync_metrics()
 
         # 获取订阅或构造无需订阅卡片的临时媒体目标。
         if upgrade_request:
@@ -540,11 +546,11 @@ class SyncExecutionService(OwnerDelegator):
             if source == "resolved":
                 subscribes = list(upgrade_request.get("targets") or [])
             elif source == "media_server":
-                subscribes = self._sync_handler.resolve_media_server_upgrade_targets(
+                subscribes = sync_handler.resolve_media_server_upgrade_targets(
                     upgrade_request.get("items") or []
                 )
             else:
-                subscribes = self._sync_handler.resolve_history_upgrade_targets(
+                subscribes = sync_handler.resolve_history_upgrade_targets(
                     upgrade_request.get("records") or []
                 )
         elif manual_target:
@@ -565,7 +571,7 @@ class SyncExecutionService(OwnerDelegator):
                 else [manual_target]
             )
             subscribes = [
-                self._sync_handler.build_transient_media_target(
+                sync_handler.build_transient_media_target(
                     target,
                     target_id=-index,
                     manual_upgrade=manual_upgrade,
@@ -615,7 +621,7 @@ class SyncExecutionService(OwnerDelegator):
                         "year": "",
                     }
                     subscribes = [
-                        self._sync_handler.build_transient_media_target(
+                        sync_handler.build_transient_media_target(
                             fallback_target,
                             target_id=-1,
                             manual_upgrade=manual_upgrade,
@@ -625,7 +631,7 @@ class SyncExecutionService(OwnerDelegator):
                     subscribes = subscribe_oper.list(subscribe_states or "N,R")
             for index, target in enumerate(history_search_targets or [], start=1):
                 subscribes.append(
-                    self._sync_handler.build_transient_media_target(
+                    sync_handler.build_transient_media_target(
                         target,
                         target_id=-index,
                         episodes=set(target.get("episodes") or []),
@@ -677,8 +683,8 @@ class SyncExecutionService(OwnerDelegator):
             pending_subscribe_ids = {
                 int(item.get("subscribe_id") or 0)
                 for item in (
-                    self._sync_handler.get_pending_finalize_tasks()
-                    if self._sync_handler else []
+                    sync_handler.get_pending_finalize_tasks()
+                    if sync_handler else []
                 )
                 if int(item.get("subscribe_id") or 0) > 0
             }
@@ -697,8 +703,8 @@ class SyncExecutionService(OwnerDelegator):
                     postprocessing_count += 1
                     continue
                 defer_entry = (
-                    self._sync_handler.get_subscribe_defer(subscribe)
-                    if self._sync_handler else None
+                    sync_handler.get_subscribe_defer(subscribe)
+                    if sync_handler else None
                 )
                 if defer_entry:
                     deferred_count += 1
@@ -747,12 +753,12 @@ class SyncExecutionService(OwnerDelegator):
             return True
 
         if not cloud_auth.check_login():
-            logger.error(f"{self._cloud_drive.name}登录状态校验失败")
+            logger.error(f"{cloud_drive.name}登录状态校验失败")
             if self._notify:
                 self.post_message(
                     mtype=self._notification_type,
                     title="【网盘订阅助手】登录失败",
-                    text=f"{self._cloud_drive.name}登录凭证可能已过期，请更新后重试。"
+                    text=f"{cloud_drive.name}登录凭证可能已过期，请更新后重试。"
                 )
             return False
 
@@ -817,7 +823,7 @@ class SyncExecutionService(OwnerDelegator):
                 else min(
                     self._subscription_concurrency,
                     len(grouped_subscribes),
-                    self._cloud_drive.policy.max_concurrency,
+                    cloud_drive.policy.max_concurrency,
                 )
             )
             logger.debug(
@@ -850,6 +856,7 @@ class SyncExecutionService(OwnerDelegator):
                         ],
                         exclude_ids,
                         manual_resources,
+                        sync_handler=sync_handler,
                     ): group
                     for group in grouped_subscribes.values()
                 }
@@ -878,9 +885,9 @@ class SyncExecutionService(OwnerDelegator):
                     history.extend(new_history_records)
                     if new_history_records:
                         # 落库即置 history_ready 并立即排期后处理，顺序由待处理表保证
-                        self._sync_handler._timed_sync_call(
+                        sync_handler._timed_sync_call(
                             "history_persist",
-                            self._sync_handler.append_history_records,
+                            sync_handler.append_history_records,
                             new_history_records,
                         )
                     # 只完成了前几个任务却因整批收尾未执行而漏发通知。
@@ -893,7 +900,7 @@ class SyncExecutionService(OwnerDelegator):
                             for item in completed_details
                         )
                         if self._notify:
-                            self._sync_handler.send_transfer_notification(
+                            sync_handler.send_transfer_notification(
                                 completed_details, completed_count
                             )
                         if self._webhook_handler:
@@ -975,7 +982,7 @@ class SyncExecutionService(OwnerDelegator):
                     )
             finally:
                 executor.shutdown(
-                    wait=not stop_waiting,
+                    wait=task_specific_handler or not stop_waiting,
                     cancel_futures=stop_waiting,
                 )
 
@@ -1013,8 +1020,8 @@ class SyncExecutionService(OwnerDelegator):
             },
         )
         pending_finalize_count = 0
-        if self._sync_handler:
-            pending_finalize_tasks = self._sync_handler.get_pending_finalize_tasks()
+        if sync_handler:
+            pending_finalize_tasks = sync_handler.get_pending_finalize_tasks()
             pending_finalize_count = len(pending_finalize_tasks)
             offline_pending_count = sum(
                 str(item.get("task_type") or "share").strip().lower()
@@ -1047,8 +1054,8 @@ class SyncExecutionService(OwnerDelegator):
                 f"网盘订阅同步完成，共{action_name} {transferred_count} 个文件"
             )
 
-        if self._sync_handler:
-            sync_metrics = self._sync_handler.get_sync_metrics()
+        if sync_handler:
+            sync_metrics = sync_handler.get_sync_metrics()
             if sync_metrics:
                 summary = [
                     f"{name} {metric.get('calls', 0)} 次/{metric.get('elapsed_ms', 0)}ms"
@@ -1099,15 +1106,21 @@ class SyncExecutionService(OwnerDelegator):
         finally:
             self._offline_monitor_lock.release()
 
-    def _release_sync_resources(self, notification_batch_started: bool) -> None:
+    def _release_sync_resources(self, notification_batch_started: bool, task_handler=None) -> None:
         try:
             # 配置重载会关闭旧 SyncHandler；必须避开正在使用它的后处理线程。
             with self._offline_monitor_lock:
-                if notification_batch_started and self._sync_handler:
+                handler = task_handler if task_handler is not None else self._sync_handler
+                if notification_batch_started and handler:
                     try:
-                        self._sync_handler.finish_notification_batch()
+                        handler.finish_notification_batch()
                     except Exception as error:
                         logger.warning(f"同步结束提交媒体库刷新失败：{error}")
+                if task_handler is not None:
+                    try:
+                        task_handler.close()
+                    except Exception as error:
+                        logger.warning(f"清理手动转存处理器失败：{error}")
                 self._apply_pending_config()
         finally:
             sync_lock.release()
@@ -1127,6 +1140,7 @@ class SyncExecutionService(OwnerDelegator):
             queue_revision: Optional[int] = None,
             result: Optional[Dict[str, Any]] = None,
             lock_acquired: bool = False,
+            manual_target_drive: str = "",
     ) -> bool:
         is_full_sync = (
                 subscribe_id is None
@@ -1171,6 +1185,7 @@ class SyncExecutionService(OwnerDelegator):
                 ))
             return False
         notification_batch_started = False
+        task_handler = None
         run_context: Dict[str, Any] = {}
         task_counts: Dict[str, int] = {}
         stop_requested = False
@@ -1179,14 +1194,25 @@ class SyncExecutionService(OwnerDelegator):
             # 首次成功运行时才应用系统级配置（避免安装失败却污染MP配置）
             if is_full_sync:
                 self._apply_global_config_once()
+            if manual_target_drive and manual_target_drive != getattr(self._cloud_drive, "key", ""):
+                try:
+                    drive = self._cloud_drive_registry.get(manual_target_drive)
+                    task_handler = self._new_target_sync_handler(drive)
+                except Exception as error:
+                    message = f"手动转存目标网盘初始化失败：{manual_target_drive}，{error}"
+                    logger.error(message)
+                    if result is not None:
+                        result.update(self._sync_execution_result(False, message))
+                    return False
             if self._stop_event is None:
                 self._stop_event = ThreadEvent()
             self._stop_event.clear()
             self._sync_running = True
             self._sync_run_started_at = time.time()
             self._set_sync_status("running", "正在准备订阅任务", 0, {})
-            if self._sync_handler:
-                notification_batch_started = self._sync_handler.begin_notification_batch()
+            handler = task_handler if task_handler is not None else self._sync_handler
+            if handler:
+                notification_batch_started = handler.begin_notification_batch()
             success = False
             try:
                 if progress_callback:
@@ -1200,6 +1226,7 @@ class SyncExecutionService(OwnerDelegator):
                     history_search_targets=history_search_targets,
                     manual_upgrade=manual_upgrade,
                     upgrade_request=upgrade_request,
+                    sync_handler=task_handler,
                 )
             except Exception as e:
                 logger.error(f"同步任务异常：{e}")
@@ -1303,7 +1330,7 @@ class SyncExecutionService(OwnerDelegator):
                 ))
             return success
         finally:
-            self._release_sync_resources(notification_batch_started)
+            self._release_sync_resources(notification_batch_started, task_handler)
 
     @staticmethod
     def _sync_execution_result(

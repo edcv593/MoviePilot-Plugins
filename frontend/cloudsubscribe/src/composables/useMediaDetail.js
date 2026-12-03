@@ -351,7 +351,7 @@ export function useMediaDetail({ api, pluginId, pluginConfig, showMessage }) {
       channelElapsed.value = { ...channelElapsed.value, [channelKey]: result?.data?.elapsed ?? null }
       if (result?.success) {
         syncAvailableChannels(result.data?.available_sources)
-        if (Array.isArray(result.data?.available_drives) && result.data.available_drives.length) {
+        if (Array.isArray(result.data?.available_drives)) {
           availableDrives.value = result.data.available_drives
         }
         if (result.data?.main_cloud_drive && pluginConfig?.value)
