@@ -653,8 +653,8 @@ async function openCrossTransferDialog(res, actionOrIndex) {
     crossPendingAction.value = async (targetCloud) => {
       downloadingIndex.value = typeof actionOrIndex === "number" ? actionOrIndex : -1
       try {
-        if (requiresResourceUnlock(res) && !(await unlockResource(res, actionOrIndex))) return
-        await submitManualDownload(res.url, res.title, res, {
+        if (requiresResourceUnlock(res) && !(await unlockResource(res, actionOrIndex))) return false
+        return await submitManualDownload(res.url, res.title, res, {
           target_cloud: targetCloud,
           is_cross: targetCloud !== src,
         })
@@ -693,7 +693,7 @@ async function confirmCrossTransfer() {
   crossSubmitting.value = true
   try {
     if (crossPendingAction.value) {
-      await crossPendingAction.value(crossTargetDrive.value)
+      if (!(await crossPendingAction.value(crossTargetDrive.value))) return
     }
     crossDialogVisible.value = false
   } catch (err) {
@@ -868,9 +868,12 @@ async function submitManualDownload(url, title, resItem = null, options = {}) {
   const response = await pluginApi.sync.manual(payload)
   if (response?.success) {
     showMessage(response.message || `${actionName}任务已提交，结果可在网盘订阅任务中查看`, "info")
+    return true
   } else {
     if (response?.code === "expired_share") removeExpiredResource(resItem)
     showMessage(response?.message || `${actionName}任务提交失败`, "error")
+    if (response?.code === "expired_share") crossDialogVisible.value = false
+    return false
   }
 }
 

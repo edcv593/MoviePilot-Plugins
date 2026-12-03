@@ -10,7 +10,7 @@ from app.db.subscribe_oper import SubscribeOper
 from app.log import logger
 from app.schemas.types import MediaType
 
-from .. import CloudDriveCapability, OwnerDelegator, SearchCapability
+from .. import CloudDriveCapability, OwnerDelegator, SearchCapability, build_resolve_kwargs
 from ..media import media_identity, recognize_media, tmdb_id_of
 from ...search.matching import positive_ints
 from ...search.types import (
@@ -377,6 +377,7 @@ class SyncApi(OwnerDelegator):
             self, payload: Dict[str, Any], wait: bool = False
     ) -> dict:
         # 短时间防重复点击保护
+        fingerprint = ""
         try:
             sub_id_check = int((payload or {}).get("subscribe_id") or 0)
             raw_m = (payload or {}).get("media") or {}
@@ -389,13 +390,6 @@ class SyncApi(OwnerDelegator):
                 first_key = str(res_list[0])
             target_key = normalize_resource_type((payload or {}).get("target_cloud"))
             fingerprint = f"{sub_id_check}:{raw_m.get('tmdb_id')}:{raw_m.get('media_type')}:{target_key}:{first_key}"
-            if fingerprint in _RECENT_MANUAL_SUBMITS:
-                logger.debug(f"拦截短时间内重复提交的转存请求：{fingerprint}")
-                return {
-                    "success": True,
-                    "message": "转存任务已在处理中，请勿重复点击",
-                }
-            _RECENT_MANUAL_SUBMITS[fingerprint] = True
         except Exception:
             pass
 
@@ -497,6 +491,7 @@ class SyncApi(OwnerDelegator):
         # 资源列表提交时优先使用后端返回的渠道元数据。HDHive 的候选可能只有
         # resource_ref（或 URL 尚未回填），这里在已解锁/零积分场景由后端补齐链接。
         resource_items = []
+        unresolved_sources = set()
         for value in resource_list:
             if not isinstance(value, dict):
                 continue
@@ -518,7 +513,7 @@ class SyncApi(OwnerDelegator):
             supports_resolve = bool(provider and provider.supports(SearchCapability.RESOURCE_RESOLVE))
 
             has_identifier = bool(
-                resource_ref
+                resource_ref or item.get("resource_id")
                 or any(provider_data.get(k) for k in ("slug", "resource_id", "seed_id", "token"))
             )
             can_resolve = bool(
@@ -542,16 +537,9 @@ class SyncApi(OwnerDelegator):
                             source, resolve_item, search_label="资源列表转存"
                         )
                     elif supports_resolve:
-                        resolve_kwargs = {
-                            "resource_id": str(provider_data.get("resource_id") or resource_ref).strip(),
-                            "token": str(provider_data.get("token") or resource_ref),
-                            "resource_type": str(item.get("resource_type") or ""),
-                            "password": str(provider_data.get("password") or ""),
-                            "kind": str(provider_data.get("kind") or ""),
-                            "seed_id": str(provider_data.get("seed_id") or resource_ref),
-                            "path": str(provider_data.get("path") or ""),
-                            "host": str(provider_data.get("host") or ""),
-                        }
+                        resolve_kwargs = build_resolve_kwargs(item)
+                        if not resolve_kwargs["seed_id"]:
+                            resolve_kwargs["seed_id"] = resource_ref
                         resolved = self._search_handler.resolve_source_resource(
                             source, **resolve_kwargs
                         )
@@ -569,6 +557,8 @@ class SyncApi(OwnerDelegator):
                         f"资源列表后端解析 {source.upper()} 链接失败：{error}"
                     )
             resource_items.append(item)
+            if not (item.get("url") or item.get("share_url")) and source:
+                unresolved_sources.add(self._search_handler.get_source_display_name(source) if self._search_handler else source)
 
         raw_links = (payload or {}).get("resource_links") or []
         if isinstance(raw_links, str):
@@ -657,6 +647,12 @@ class SyncApi(OwnerDelegator):
             if lookup.directory_id is None:
                 return {"success": False, "message": "所选网盘资源路径不存在"}
         if not links and not cloud_path:
+            if unresolved_sources:
+                sources = "、".join(sorted(unresolved_sources))
+                return {
+                    "success": False,
+                    "message": f"{sources}未能解析出网盘分享链接，转存任务未提交。请先预览该资源或换一条结果。",
+                }
             return {"success": False, "message": "请填写资源链接或选择网盘路径"}
 
         subscribe = None
@@ -863,6 +859,10 @@ class SyncApi(OwnerDelegator):
             f"手动添加资源：{queue_title}{season_text}"
             if queue_title else "手动添加资源"
         )
+        if fingerprint:
+            if fingerprint in _RECENT_MANUAL_SUBMITS:
+                return {"success": True, "message": "转存任务已在处理中，请勿重复点击"}
+            _RECENT_MANUAL_SUBMITS[fingerprint] = True
         if wait:
             result: Dict[str, Any] = {}
             future = self._submit_sync_operation(

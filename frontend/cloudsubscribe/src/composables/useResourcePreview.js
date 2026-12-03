@@ -247,8 +247,9 @@ export function useResourcePreview({
       resource_type: previewResourceType.value,
       ...(files.length ? { target_file_ids: fileIds, target_file_names: fileNames } : {}),
     }
+    const shareUrl = getPreviewShareUrl()
     const action = async (targetCloud = "") => {
-      await submitDownload(getPreviewShareUrl(), title, resource, {
+      return submitDownload(shareUrl, title, resource, {
         target_cloud: targetCloud,
         is_cross: Boolean(targetCloud && targetCloud !== getNormalizedResourceType(resource)),
       })
