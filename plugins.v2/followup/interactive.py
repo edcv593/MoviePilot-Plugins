@@ -304,14 +304,10 @@ def parse_plain_text_trigger(text: str) -> Tuple[bool, str]:
 def build_notification_hint(seq: int) -> str:
     """附加在续作通知末尾的微信/企业微信快捷回复指引。"""
     return (
-        f"📌 编号：#{seq}\n"
-        f"━━━━━━━━━━━━━━━━\n"
-        f"💬 微信/企业微信回复指令：\n"
-        f"• /fu {seq}  — 一键默认订阅\n"
-        f"• /fu 选 {seq} — 自选季数/质量/洗版/路径\n"
-        f"• /fu 略 {seq} — 忽略本次（保留后续追踪）\n"
-        f"• /fu 停 {seq} — 不再追踪该系列\n"
-        f"• /fu — 查看待处理列表（进入纯数字交互）"
+        f"📌 编号 #{seq}\n\n"
+        f"回复 /fu {seq} 一键订阅 · /fu 选 {seq} 配参数\n"
+        f"回复 /fu 略 {seq} 忽略本次 · /fu 停 {seq} 不再追踪\n"
+        f"回复 /fu 查看列表（进入纯数字交互）"
     )
 
 
@@ -332,16 +328,14 @@ def build_inline_buttons(plugin_id: str, key: str) -> List[List[Dict[str, str]]]
 def render_help_text() -> str:
     """渲染指令帮助文本。"""
     return (
-        "📖 续作跟进 · 交互式订阅指令\n"
-        "━━━━━━━━━━━━━━━━\n"
-        "• /fu — 查看待处理列表（开启免前缀纯数字交互）\n"
-        "• /fu 编号 — 按默认配置一键订阅（例：/fu 1）\n"
-        "• /fu 选 编号 — 自选季数/起始集/质量/洗版/规则组/路径\n"
-        "• /fu 略 编号 — 忽略本次提醒（后续出新集/新作仍会提醒）\n"
-        "• /fu 停 编号 — 不再追踪该系列（永久屏蔽）\n"
-        "• /fu 检查 — 立即扫描一次续作更新\n"
-        "━━━━━━━━━━━━━━━━\n"
-        "💡 也可在未开启全局 AI 时直接发「续作」「续作 1」「续作 选 1」等。"
+        "📖 续作跟进 · 快捷指令\n\n"
+        "/fu · 查看待处理列表（开启纯数字模式）\n"
+        "/fu 1 · 一键默认订阅\n"
+        "/fu 选 1 · 自选季数/质量/洗版/路径\n"
+        "/fu 略 1 · 忽略本次（保留后续追踪）\n"
+        "/fu 停 1 · 不再追踪该系列\n"
+        "/fu 检查 · 立即扫描续作更新\n\n"
+        "💡 未开全局 AI 时也可直接发「续作」「续作 1」「续作 选 1」"
     )
 
 
@@ -355,8 +349,8 @@ def render_pending_list(
     total = len(items)
     if total == 0:
         return (
-            "📋 续作跟进 · 待处理列表为空",
-            "当前没有待确认的续作提醒。\n发送 /follow_up 或 /fu 检查 可立即执行一次续作扫描。",
+            "📋 待确认续作为空",
+            "当前没有待确认的续作提醒。\n\n发送 /fu 检查 可立即扫描一次续作更新。",
             0,
             1,
         )
@@ -383,24 +377,22 @@ def render_pending_list(
             detail_parts.append(str(meta["collection_name"]))
         if meta.get("air_date"):
             detail_parts.append(str(meta["air_date"])[:10])
-        detail_str = f" | {' · '.join(detail_parts)}" if detail_parts else ""
-        lines.append(f"#{seq} {icon} {title_year}{detail_str}")
+        detail_str = f" · {' · '.join(detail_parts)}" if detail_parts else ""
+        lines.append(f"[{seq}] {icon} {title_year}{detail_str}")
 
-    lines.append("━━━━━━━━━━━━━━━━")
+    lines.append("")
     if session_active:
-        lines.append("💬 直接回复以下内容（无需输入 /fu）：")
-        lines.append("• 编号 — 一键默认订阅（如：1）")
-        lines.append("• 选 编号 — 自选配置后订阅（如：选 1）")
-        lines.append("• 略 编号 — 忽略本次提醒（如：略 1）")
-        lines.append("• 停 编号 — 不再追踪该系列（如：停 1）")
+        footer = "直接回复：1 订阅 · 选1 配参数 · 略1 忽略 · 停1 屏蔽"
         if total_pages > 1:
-            lines.append("• 上一页 / 下一页 — 翻页")
-        lines.append("• 退出 — 结束交互")
+            footer += "\n翻页：上一页 / 下一页 · 退出 结束交互"
+        else:
+            footer += " · 退出"
+        lines.append(footer)
     else:
-        lines.append("💬 回复 /fu 编号 | /fu 选 编号 | /fu 略 编号 | /fu 停 编号")
+        lines.append("回复：/fu 1 订阅 · /fu 选 1 · /fu 略 1 · /fu 停 1")
 
-    title = f"📋 待确认续作 ({total} 项" + (
-        f"，第 {actual_page + 1}/{total_pages} 页)" if total_pages > 1 else ")"
+    title = f"📋 待确认续作（{total} 项" + (
+        f" · {actual_page + 1}/{total_pages} 页）" if total_pages > 1 else "）"
     )
     return title, "\n".join(lines), actual_page, total_pages
 
@@ -426,98 +418,81 @@ def render_config_menu(
     fg_str = "、".join(fg) if fg else "默认"
     save_path_str = draft.get("save_path") or "默认"
 
-    lines: List[str] = ["━━━━━━━━━━━━━━━━"]
+    lines: List[str] = []
     if is_tv:
         season = draft.get("season")
         season_hint = ""
         if season_options:
             nums = [int(s["season"]) for s in season_options if s.get("season") is not None]
             if nums:
-                season_hint = f"（可选季: {', '.join(str(n) for n in nums)}）"
+                season_hint = f"（可选: {','.join(str(n) for n in nums)}）"
         start_ep = int(draft.get("start_episode") or 0)
-        start_ep_str = f"第 {start_ep} 集起" if start_ep > 0 else "整季（不限起始集）"
+        start_ep_str = f"第 {start_ep} 集起" if start_ep > 0 else "整季"
         lines.extend(
             [
-                f"1. 订阅季数：第 {season or 1} 季{season_hint}",
-                f"2. 起始集数：{start_ep_str}",
-                f"3. 质量/分辨率：{quality_str}",
-                f"4. 洗版模式：{best_ver_str}",
-                f"5. 过滤规则组：{fg_str}",
-                f"6. 保存路径：{save_path_str}",
+                f"[1] 季数：第 {season or 1} 季{season_hint}",
+                f"[2] 起始集：{start_ep_str}",
+                f"[3] 质量：{quality_str}",
+                f"[4] 洗版：{best_ver_str}",
+                f"[5] 规则组：{fg_str}",
+                f"[6] 路径：{save_path_str}",
             ]
         )
         max_idx = 6
     else:
         lines.extend(
             [
-                f"1. 质量/分辨率：{quality_str}",
-                f"2. 洗版模式：{best_ver_str}",
-                f"3. 过滤规则组：{fg_str}",
-                f"4. 保存路径：{save_path_str}",
+                f"[1] 质量：{quality_str}",
+                f"[2] 洗版：{best_ver_str}",
+                f"[3] 规则组：{fg_str}",
+                f"[4] 路径：{save_path_str}",
             ]
         )
         max_idx = 4
 
     lines.extend(
         [
-            "━━━━━━━━━━━━━━━━",
-            f"💬 直接回复数字（无需加 /fu）：",
-            f"• 1~{max_idx} — 修改对应配置项",
-            "• 0 或 确认 — 按当前配置提交订阅",
-            "• 略 — 忽略本次提醒 | 停 — 不再追踪该系列",
-            "• 返回 — 返回待处理列表 | 取消 — 退出",
+            "",
+            f"回复 1~{max_idx} 修改 · 0 或 确认 提交订阅",
+            "略 忽略本次 · 停 不再追踪 · 返回 · 取消",
         ]
     )
-    return f"⚙️ 订阅配置：{title_year} [#{seq}]", "\n".join(lines)
+    return f"⚙️ 订阅配置 · {title_year} [#{seq}]", "\n".join(lines)
 
 
 def render_season_prompt(season_options: List[Dict[str, Any]], current_season: Optional[int]) -> Tuple[str, str]:
     """渲染选择季数提示。"""
-    lines = [f"当前订阅季数：第 {current_season or 1} 季"]
+    lines = [f"当前：第 {current_season or 1} 季"]
     if season_options:
-        lines.append("━━━━━━━━━━━━━━━━")
+        lines.append("")
         for s in season_options:
             num = s.get("season")
             ep_cnt = s.get("episode_count")
             name = s.get("name") or f"第 {num} 季"
             cnt_txt = f"（{ep_cnt} 集）" if ep_cnt else ""
-            lines.append(f"• 第 {num} 季：{name}{cnt_txt}")
-    lines.extend(
-        [
-            "━━━━━━━━━━━━━━━━",
-            "请直接回复要订阅的季号数字（如：2），回复「返回」取消修改。",
-        ]
-    )
+            lines.append(f"[{num}] {name}{cnt_txt}")
+    lines.extend(["", "回复季号数字（如 2），或回复「返回」"])
     return "📺 选择订阅季数", "\n".join(lines)
 
 
 def render_start_episode_prompt(current_start: int, suggested_start: int) -> Tuple[str, str]:
     """渲染修改起始集数提示。"""
-    cur_str = f"第 {current_start} 集起" if current_start > 0 else "整季（0）"
-    sug_str = f"建议起始集：第 {suggested_start} 集" if suggested_start > 0 else "建议：0（整季）"
+    cur_str = f"第 {current_start} 集起" if current_start > 0 else "整季 (0)"
+    sug_str = f"建议：第 {suggested_start} 集" if suggested_start > 0 else "建议：0（整季）"
     lines = [
-        f"当前设置：{cur_str}",
-        sug_str,
-        "━━━━━━━━━━━━━━━━",
-        "请回复起始集数（非负整数，0 表示订阅整季），回复「返回」取消修改。",
+        f"当前：{cur_str} · {sug_str}",
+        "",
+        "回复起始集数（0 表示整季），或回复「返回」",
     ]
     return "🔢 设置起始集数", "\n".join(lines)
 
 
 def render_quality_prompt(current_quality: Optional[str], current_resolution: Optional[str]) -> Tuple[str, str]:
     """渲染质量/分辨率选择提示。"""
-    lines = [
-        f"当前设置：{format_quality_summary(current_quality, current_resolution)}",
-        "━━━━━━━━━━━━━━━━",
-    ]
+    lines = [f"当前：{format_quality_summary(current_quality, current_resolution)}", ""]
     for idx, (label, _, _) in enumerate(QUALITY_COMBO_PRESETS):
-        lines.append(f"{idx}. {label}")
-    lines.extend(
-        [
-            "━━━━━━━━━━━━━━━━",
-            "请回复编号 0~10，或直接输入关键词（如：4k web-dl / 分辨率=1080p 质量=Remux），回复「返回」取消修改。",
-        ]
-    )
+        lines.append(f"[{idx}] {label}")
+    lines.extend(["", "回复 0~10，或直接输入关键词（如 4k web-dl），「返回」取消"])
     return "🎞️ 选择质量与分辨率", "\n".join(lines)
 
 
@@ -525,19 +500,19 @@ def render_best_version_prompt(is_tv: bool, best_version: Optional[int], best_ve
     """渲染洗版模式选择提示。"""
     cur = format_best_version_summary(best_version, best_version_full, is_tv=is_tv)
     lines = [
-        f"当前设置：{cur}",
-        "━━━━━━━━━━━━━━━━",
-        "0. 恢复默认（跟随系统订阅默认设置）",
-        "1. 关闭洗版",
+        f"当前：{cur}",
+        "",
+        "[0] 恢复默认",
+        "[1] 关闭洗版",
     ]
     if is_tv:
-        lines.append("2. 开启洗版（分集洗版）")
-        lines.append("3. 开启洗版（全集洗版）")
-        hint = "请回复编号 0~3，回复「返回」取消修改。"
+        lines.append("[2] 开启洗版（分集）")
+        lines.append("[3] 开启洗版（全集）")
+        hint = "回复 0~3，或回复「返回」"
     else:
-        lines.append("2. 开启洗版")
-        hint = "请回复编号 0~2，回复「返回」取消修改。"
-    lines.extend(["━━━━━━━━━━━━━━━━", hint])
+        lines.append("[2] 开启洗版")
+        hint = "回复 0~2，或回复「返回」"
+    lines.extend(["", hint])
     return "♻️ 选择洗版模式", "\n".join(lines)
 
 
@@ -547,24 +522,13 @@ def render_filter_groups_prompt(
 ) -> Tuple[str, str]:
     """渲染过滤规则组选择提示。"""
     cur = "、".join(current_groups) if current_groups else "默认"
-    lines = [f"当前规则组：{cur}", "━━━━━━━━━━━━━━━━", "0. 恢复默认（使用系统默认订阅规则组）"]
+    lines = [f"当前：{cur}", "", "[0] 恢复默认"]
     if rule_groups:
         for idx, name in enumerate(rule_groups, start=1):
-            lines.append(f"{idx}. {name}")
-        lines.extend(
-            [
-                "━━━━━━━━━━━━━━━━",
-                "请回复编号（多选请用逗号或空格分隔，如：1,2），回复「返回」取消修改。",
-            ]
-        )
+            lines.append(f"[{idx}] {name}")
+        lines.extend(["", "回复编号（多选用逗号分隔，如 1,2），或「返回」"])
     else:
-        lines.extend(
-            [
-                "（未读取到自定义优先级规则组）",
-                "━━━━━━━━━━━━━━━━",
-                "可回复 0 恢复默认，或直接输入规则组名称（多个用逗号分隔），回复「返回」取消修改。",
-            ]
-        )
+        lines.extend(["（未读取到自定义规则组）", "", "回复 0 恢复默认，或直接输入名称，「返回」取消"])
     return "🛡️ 选择过滤规则组", "\n".join(lines)
 
 
@@ -573,25 +537,16 @@ def render_save_path_prompt(
     current_path: Optional[str],
 ) -> Tuple[str, str]:
     """渲染下载保存路径选择提示。"""
-    lines = [
-        f"当前路径：{current_path or '默认'}",
-        "━━━━━━━━━━━━━━━━",
-        "0. 恢复默认（按目录规则自动匹配）",
-    ]
+    lines = [f"当前：{current_path or '默认'}", "", "[0] 恢复默认"]
     for idx, opt in enumerate(save_path_options, start=1):
         label = opt.get("label") or opt.get("path") or ""
         path = opt.get("path") or ""
         if label and label != path:
-            lines.append(f"{idx}. {label}（{path}）")
+            lines.append(f"[{idx}] {label}（{path}）")
         else:
-            lines.append(f"{idx}. {path}")
-    lines.extend(
-        [
-            "━━━━━━━━━━━━━━━━",
-            "请回复编号选择已有目录，或直接输入自定义保存路径（如：/downloads/tv），回复「返回」取消修改。",
-        ]
-    )
-    return "📁 选择下载保存路径", "\n".join(lines)
+            lines.append(f"[{idx}] {path}")
+    lines.extend(["", "回复编号或直接输入路径（如 /downloads/tv），「返回」取消"])
+    return "📁 选择保存路径", "\n".join(lines)
 
 
 def format_subscribe_receipt(
